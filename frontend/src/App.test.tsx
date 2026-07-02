@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listAdminUsers: vi.fn(),
   runAdminUserAction: vi.fn(),
   updateAdminUser: vi.fn(),
+  getAnalyticsSummary: vi.fn(),
   listDocuments: vi.fn(),
   listPendingShareRequests: vi.fn(),
   approveShareRequest: vi.fn(),
@@ -47,6 +48,10 @@ vi.mock('./lib/admin-users', () => ({
   listAdminUsers: mocks.listAdminUsers,
   runAdminUserAction: mocks.runAdminUserAction,
   updateAdminUser: mocks.updateAdminUser,
+}));
+
+vi.mock('./lib/analytics', () => ({
+  getAnalyticsSummary: mocks.getAnalyticsSummary,
 }));
 
 vi.mock('./lib/documents', async (importOriginal) => ({
@@ -219,6 +224,66 @@ const adminAuditEvents = [
   },
 ];
 
+const analyticsSummary = {
+  range: { days: 7, from: '2026-06-26', to: '2026-07-02' },
+  totals: {
+    uploadIntentCreated: 3,
+    ready: 2,
+    rejected: 1,
+    downloadRequested: 4,
+    shareRequested: 1,
+    shareGranted: 1,
+    shareApproved: 1,
+    shareRejected: 0,
+    shareRevoked: 0,
+  },
+  byDay: [
+    {
+      key: '2026-07-02',
+      label: '2026-07-02',
+      uploadIntentCreated: 3,
+      ready: 2,
+      rejected: 1,
+      downloadRequested: 4,
+      shareRequested: 1,
+      shareGranted: 1,
+      shareApproved: 1,
+      shareRejected: 0,
+      shareRevoked: 0,
+    },
+  ],
+  byDepartment: [
+    {
+      key: 'TECH',
+      label: 'TECH',
+      uploadIntentCreated: 3,
+      ready: 2,
+      rejected: 1,
+      downloadRequested: 4,
+      shareRequested: 1,
+      shareGranted: 1,
+      shareApproved: 1,
+      shareRejected: 0,
+      shareRevoked: 0,
+    },
+  ],
+  byClassification: [
+    {
+      key: 'INTERNAL',
+      label: 'INTERNAL',
+      uploadIntentCreated: 3,
+      ready: 2,
+      rejected: 1,
+      downloadRequested: 4,
+      shareRequested: 1,
+      shareGranted: 1,
+      shareApproved: 1,
+      shareRejected: 0,
+      shareRevoked: 0,
+    },
+  ],
+};
+
 describe('App', () => {
   function LocationProbe() {
     const location = useLocation();
@@ -238,6 +303,7 @@ describe('App', () => {
     mocks.runAdminUserAction.mockReset();
     mocks.createAdminUser.mockReset();
     mocks.updateAdminUser.mockReset();
+    mocks.getAnalyticsSummary.mockReset();
     mocks.listDocuments.mockReset();
     mocks.listPendingShareRequests.mockReset();
     mocks.approveShareRequest.mockReset();
@@ -247,6 +313,7 @@ describe('App', () => {
     mocks.triggerBrowserDownload.mockReset();
     mocks.listAdminUsers.mockResolvedValue(adminUsers);
     mocks.listAdminAuditEvents.mockResolvedValue({ items: [adminAuditEvents[0]] });
+    mocks.getAnalyticsSummary.mockResolvedValue(analyticsSummary);
     mocks.createAdminUser.mockResolvedValue({
       id: 'user-new',
       name: 'Test Employee',
@@ -321,6 +388,26 @@ describe('App', () => {
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
     expect(screen.queryByRole('button', { name: 'Quản trị' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Phân tích' })).not.toBeInTheDocument();
+  });
+
+  it('hiển thị trang phân tích cho System Admin', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+      displayName: 'Duy Admin',
+    };
+    renderApp();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Phân tích' }));
+
+    expect(screen.getByRole('heading', { name: 'Phân tích hệ thống' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Số liệu 7 ngày gần nhất' })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.getAnalyticsSummary).toHaveBeenCalledWith(7));
+    expect(screen.getByText('Yêu cầu upload')).toBeInTheDocument();
+    expect(screen.getByText('Theo phòng ban')).toBeInTheDocument();
+    expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();
   });
 
   it('hiển thị trang quản trị hệ thống cho System Admin', async () => {

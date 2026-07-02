@@ -4,6 +4,7 @@ import { PutItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { marshall } from '@aws-sdk/util-dynamodb';
 import type { CreateUploadIntentRequest, CurrentUser, UploadIntent } from '../domain/models.js';
+import { writeAnalyticsEventBestEffort } from './analytics.js';
 import { writeAuditEvent } from './audit.js';
 
 export class UploadIntentForbiddenError extends Error {
@@ -198,6 +199,26 @@ export async function createUploadIntent(
       occurredAt: record.createdAt,
       details: { accessScope: request.accessScope },
       ...(deps.requestId ? { requestId: deps.requestId } : {}),
+    },
+    deps,
+  );
+
+  await writeAnalyticsEventBestEffort(
+    {
+      eventType: 'DOCUMENT_UPLOAD_INTENT_CREATED',
+      actorId: user.userId,
+      actorEmail: user.email,
+      actorDepartmentId: user.departmentId,
+      actorRoles: user.roles,
+      documentId,
+      documentDepartmentId: request.departmentId,
+      classification: request.classification,
+      fileType: request.contentType,
+      sizeBytes: request.sizeBytes,
+      status: 'UPLOAD_PENDING',
+      outcome: 'SUCCESS',
+      eventId: `analytics-upload-${uploadIntentId}-created`,
+      occurredAt: record.createdAt,
     },
     deps,
   );

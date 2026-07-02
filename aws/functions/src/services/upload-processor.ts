@@ -10,7 +10,8 @@ import {
 import { GetItemCommand, UpdateItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
 import { validateFileSignature } from '../domain/file-signature.js';
-import type { AuditAction, AuditOutcome } from '../domain/models.js';
+import type { AuditAction, AuditOutcome, DocumentClassification } from '../domain/models.js';
+import { writeAnalyticsEventBestEffort } from './analytics.js';
 import { writeAuditEvent } from './audit.js';
 
 export type ProcessedUploadStatus = 'READY' | 'INFECTED' | 'REJECTED' | 'FAILED';
@@ -53,6 +54,7 @@ interface DocumentRecord {
   uploadIntentId?: string;
   ownerId: string;
   departmentId: string;
+  classification: DocumentClassification;
   status: string;
   contentType: string;
   sizeBytes: number;
@@ -96,6 +98,7 @@ function parseDocumentRecord(raw: Record<string, unknown>): DocumentRecord {
     documentId: requireString(raw, 'documentId'),
     ownerId: requireString(raw, 'ownerId'),
     departmentId: requireString(raw, 'departmentId'),
+    classification: requireString(raw, 'classification') as DocumentClassification,
     status: requireString(raw, 'status'),
     contentType: requireString(raw, 'contentType'),
     sizeBytes: requireNumber(raw, 'sizeBytes'),
@@ -249,6 +252,34 @@ async function writeProcessorAudit(
   );
 }
 
+async function writeProcessorAnalytics(
+  document: DocumentRecord,
+  status: 'READY' | 'REJECTED' | 'INFECTED',
+  outcome: AuditOutcome,
+  occurredAt: string,
+  deps: UploadProcessorDeps,
+  reason?: string,
+): Promise<void> {
+  await writeAnalyticsEventBestEffort(
+    {
+      eventType: status === 'READY' ? 'DOCUMENT_READY' : 'DOCUMENT_REJECTED',
+      actorId: 'upload-processor',
+      actorDepartmentId: document.departmentId,
+      documentId: document.documentId,
+      documentDepartmentId: document.departmentId,
+      classification: document.classification,
+      fileType: document.contentType,
+      sizeBytes: document.sizeBytes,
+      status,
+      outcome,
+      eventId: `analytics-${document.uploadIntentId ?? document.documentId}-${status}-v${document.currentVersion}`,
+      occurredAt,
+      ...(reason ? { reason } : {}),
+    },
+    deps,
+  );
+}
+
 async function rejectUpload(
   document: DocumentRecord,
   deps: UploadProcessorDeps,
@@ -258,6 +289,7 @@ async function rejectUpload(
     rejectionReason: reason,
   });
   await writeProcessorAudit(document, 'DOCUMENT_REJECTED', 'REJECTED', occurredAt, deps, reason);
+  await writeProcessorAnalytics(document, 'REJECTED', 'REJECTED', occurredAt, deps, reason);
   return { documentId: document.documentId, status: 'REJECTED', reason };
 }
 
@@ -421,6 +453,14 @@ export async function processUploadedObject(
       deps,
       'GuardDuty phát hiện mã độc trong file.',
     );
+    await writeProcessorAnalytics(
+      document,
+      'INFECTED',
+      'REJECTED',
+      occurredAt,
+      deps,
+      'GuardDuty phát hiện mã độc trong file.',
+    );
     return { documentId, status: 'INFECTED' };
   }
   if (scanStatus !== 'NO_THREATS_FOUND') {
@@ -461,6 +501,7 @@ export async function processUploadedObject(
     scanResult: scanStatus,
   });
   await writeProcessorAudit(document, 'DOCUMENT_READY', 'SUCCESS', occurredAt, deps);
+  await writeProcessorAnalytics(document, 'READY', 'SUCCESS', occurredAt, deps);
 
   return { documentId, status: 'READY' };
 }

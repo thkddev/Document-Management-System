@@ -25,6 +25,7 @@ const documentRecord = {
   departmentId: 'TECH',
   status: 'UPLOAD_PENDING',
   contentType: 'application/pdf',
+  classification: 'INTERNAL',
   sizeBytes: 11,
   checksumSha256: createHash('sha256').update(validPdfBody).digest('hex'),
   quarantineObjectKey: 'quarantine/TECH/user-1/document-1/v000001-test.pdf',

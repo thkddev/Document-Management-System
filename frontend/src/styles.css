@@ -1330,6 +1330,64 @@ select:focus-visible {
   color: var(--red);
 }
 
+.analytics-panel {
+  gap: 22px;
+}
+
+.analytics-summary-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.analytics-tables {
+  display: grid;
+  gap: 22px;
+}
+
+.analytics-tables section {
+  display: grid;
+  gap: 10px;
+}
+
+.analytics-tables h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.analytics-table {
+  display: grid;
+  border-top: 1px solid var(--ink);
+}
+
+.analytics-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.5fr) repeat(5, minmax(82px, 1fr));
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 11px;
+}
+
+.analytics-table--compact .analytics-row {
+  grid-template-columns: minmax(150px, 1.5fr) repeat(4, minmax(82px, 1fr));
+}
+
+.analytics-row--header {
+  min-height: 34px;
+  color: #778287;
+  font-family: 'Cascadia Mono', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.analytics-row span:not(:first-child) {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-weight: 700;
+}
+
 .admin-placeholder-note {
   display: flex;
   align-items: center;
@@ -2591,8 +2649,14 @@ select:focus-visible {
   }
 
   .admin-user-row--header,
-  .admin-audit-row--header {
+  .admin-audit-row--header,
+  .analytics-row--header {
     display: none;
+  }
+
+  .analytics-row,
+  .analytics-table--compact .analytics-row {
+    grid-template-columns: 1fr 1fr;
   }
 
   .admin-actions {

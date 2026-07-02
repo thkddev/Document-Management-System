@@ -217,3 +217,46 @@ export type AuditAction = (typeof auditActions)[number];
 export type AuditActorType = 'USER' | 'SYSTEM';
 export type AuditSource = 'API' | 'UPLOAD_PROCESSOR' | 'DLQ_PROCESSOR';
 export type AuditOutcome = 'SUCCESS' | 'REJECTED' | 'FAILED';
+
+export const analyticsEventTypes = [
+  'DOCUMENT_UPLOAD_INTENT_CREATED',
+  'DOCUMENT_READY',
+  'DOCUMENT_REJECTED',
+  'DOCUMENT_DOWNLOAD_REQUESTED',
+  'DOCUMENT_SHARE_REQUESTED',
+  'DOCUMENT_SHARE_GRANTED',
+  'DOCUMENT_SHARE_APPROVED',
+  'DOCUMENT_SHARE_REJECTED',
+  'DOCUMENT_SHARE_REVOKED',
+] as const;
+
+export type AnalyticsEventType = (typeof analyticsEventTypes)[number];
+
+export interface AnalyticsMetricSet {
+  uploadIntentCreated: number;
+  ready: number;
+  rejected: number;
+  downloadRequested: number;
+  shareRequested: number;
+  shareGranted: number;
+  shareApproved: number;
+  shareRejected: number;
+  shareRevoked: number;
+}
+
+export interface AnalyticsSummaryBucket extends AnalyticsMetricSet {
+  key: string;
+  label: string;
+}
+
+export interface AnalyticsSummaryResponse {
+  range: {
+    days: number;
+    from: string;
+    to: string;
+  };
+  totals: AnalyticsMetricSet;
+  byDay: AnalyticsSummaryBucket[];
+  byDepartment: AnalyticsSummaryBucket[];
+  byClassification: AnalyticsSummaryBucket[];
+}

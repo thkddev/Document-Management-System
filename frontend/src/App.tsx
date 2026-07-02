@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { flushSync } from 'react-dom';
 import {
   Archive,
+  BarChart3,
   Bell,
   ChevronDown,
   ChevronRight,
@@ -39,6 +40,7 @@ import {
   type AdminUserRole,
   type AdminUserSummary,
 } from './lib/admin-users';
+import { getAnalyticsSummary, type AnalyticsSummary } from './lib/analytics';
 import {
   createDepartmentShare,
   createDownloadIntent as requestDownloadIntent,
@@ -74,7 +76,8 @@ type MainView =
   | 'BOOKMARKED_DOCUMENTS'
   | 'DEPARTMENT_DOCUMENTS'
   | 'ADMIN'
-  | 'ADMIN_AUDIT';
+  | 'ADMIN_AUDIT'
+  | 'ANALYTICS';
 type NotificationTone = 'INFO' | 'SUCCESS' | 'WARNING' | 'DANGER';
 type AdminRoleFilter = 'ALL' | 'SYSTEM_ADMIN' | 'DEPARTMENT_ADMIN' | 'EMPLOYEE';
 type AdminStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
@@ -336,6 +339,14 @@ const adminAuditOutcomeFilters: Array<{ value: AdminAuditOutcomeFilter; label: s
   { value: 'FAILED', label: 'Thất bại' },
 ];
 
+const analyticsClassificationLabels: Record<string, string> = {
+  PUBLIC: 'Công khai',
+  INTERNAL: 'Nội bộ',
+  CONFIDENTIAL: 'Mật',
+  RESTRICTED: 'Hạn chế',
+  UNKNOWN: 'Không phân loại',
+};
+
 const defaultCreateAdminUserForm: CreateAdminUserForm = {
   email: '',
   name: '',
@@ -586,6 +597,18 @@ export function NavContent({
               </li>
               <li>
                 <button
+                  className={activeView === 'ANALYTICS' ? 'nav-link is-active' : 'nav-link'}
+                  onClick={() => {
+                    onViewChange?.('ANALYTICS');
+                    onNavigate?.();
+                  }}
+                >
+                  <BarChart3 size={18} strokeWidth={1.7} />
+                  <span>Phân tích</span>
+                </button>
+              </li>
+              <li>
+                <button
                   className={activeView === 'ADMIN_AUDIT' ? 'nav-link is-active' : 'nav-link'}
                   onClick={() => {
                     onViewChange?.('ADMIN_AUDIT');
@@ -700,6 +723,10 @@ export function App() {
   const [adminAuditCursor, setAdminAuditCursor] = useState<string | undefined>();
   const [adminAuditNextCursor, setAdminAuditNextCursor] = useState<string | undefined>();
   const [adminAuditCursorStack, setAdminAuditCursorStack] = useState<string[]>([]);
+  const [analyticsSummary, setAnalyticsSummary] = useState<AnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
+  const [analyticsUpdatedAt, setAnalyticsUpdatedAt] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -760,6 +787,7 @@ export function App() {
   const isDepartmentView = activeView === 'DEPARTMENT_DOCUMENTS';
   const isAdminView = activeView === 'ADMIN';
   const isAdminAuditView = activeView === 'ADMIN_AUDIT';
+  const isAnalyticsView = activeView === 'ANALYTICS';
   const selectedDepartmentLabel =
     departmentOptions.find((department) => department.id === selectedDepartmentId)?.label ??
     'phòng ban';
@@ -774,7 +802,7 @@ export function App() {
           : 'Đang xem tất cả tài liệu';
   const pageKicker = isOverviewView
     ? 'Thứ sáu · 19 tháng 6'
-    : isAdminView || isAdminAuditView
+    : isAdminView || isAdminAuditView || isAnalyticsView
       ? 'Quản trị'
       : 'Kho tài liệu';
   const pageTitle = isOverviewView
@@ -787,8 +815,10 @@ export function App() {
           ? 'Đã đánh dấu'
           : isAdminView
             ? 'Quản trị hệ thống'
-          : isAdminAuditView
-            ? 'Lịch sử quản trị'
+            : isAdminAuditView
+              ? 'Lịch sử quản trị'
+              : isAnalyticsView
+                ? 'Phân tích hệ thống'
           : isDepartmentView
             ? `Tài liệu phòng ${selectedDepartmentLabel}`
           : 'Tất cả tài liệu';
@@ -802,8 +832,10 @@ export function App() {
           ? 'Các tài liệu bạn đã lưu lại để truy cập nhanh.'
           : isAdminView
             ? 'Theo dõi người dùng, phòng ban và vai trò từ AWS Cognito.'
-          : isAdminAuditView
-            ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
+            : isAdminAuditView
+              ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
+              : isAnalyticsView
+                ? 'Theo dõi xu hướng upload, tải xuống, chia sẻ và kiểm tra an toàn.'
           : isDepartmentView
             ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
           : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
@@ -987,6 +1019,26 @@ export function App() {
     }
   }, [adminAuditActionFilter, adminAuditOutcomeFilter, canManageSystem, debouncedAdminAuditQuery]);
 
+  const refreshAnalyticsSummary = useCallback(async (): Promise<void> => {
+    if (!canManageSystem) {
+      setAnalyticsSummary(null);
+      setAnalyticsError('');
+      return;
+    }
+
+    setAnalyticsLoading(true);
+    try {
+      const summary = await getAnalyticsSummary(7);
+      setAnalyticsSummary(summary);
+      setAnalyticsUpdatedAt(new Date().toISOString());
+      setAnalyticsError('');
+    } catch {
+      setAnalyticsError('Không thể tải dữ liệu phân tích. Vui lòng thử lại.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [canManageSystem]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedAdminAuditQuery(adminAuditQuery);
@@ -1166,6 +1218,12 @@ export function App() {
   }, [canManageSystem, isAdminAuditView, refreshAdminAuditEvents]);
 
   useEffect(() => {
+    if (isAnalyticsView && canManageSystem) {
+      void refreshAnalyticsSummary();
+    }
+  }, [canManageSystem, isAnalyticsView, refreshAnalyticsSummary]);
+
+  useEffect(() => {
     if (!hasProcessingDocuments(documentSummaries)) return;
     const timer = window.setInterval(() => void refreshDocuments(), 5000);
     return () => window.clearInterval(timer);
@@ -1197,7 +1255,7 @@ export function App() {
   }, [canPublishToAllEmployees, uploadAccessScope]);
 
   useEffect(() => {
-    if (!canManageSystem && activeView === 'ADMIN') {
+    if (!canManageSystem && (activeView === 'ADMIN' || activeView === 'ADMIN_AUDIT' || activeView === 'ANALYTICS')) {
       setActiveView('OVERVIEW');
     }
   }, [activeView, canManageSystem]);
@@ -1827,7 +1885,7 @@ export function App() {
               <h1 id="page-title">{pageTitle}</h1>
               <p>{pageDescription}</p>
             </div>
-            {!isAdminView && !isAdminAuditView && (
+            {!isAdminView && !isAdminAuditView && !isAnalyticsView && (
               <button
                 className="primary-action"
                 onClick={() => {
@@ -2326,6 +2384,194 @@ export function App() {
             </section>
           )}
 
+          {isAnalyticsView && canManageSystem && (
+            <section className="admin-panel analytics-panel" aria-labelledby="analytics-heading">
+              <div className="admin-toolbar">
+                <div>
+                  <p className="section-kicker">Analytics MVP</p>
+                  <h2 id="analytics-heading">Số liệu 7 ngày gần nhất</h2>
+                  {analyticsUpdatedAt && (
+                    <p className="document-view-context">
+                      Cập nhật lần cuối {formatRefreshTime(analyticsUpdatedAt)}
+                    </p>
+                  )}
+                </div>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  disabled={analyticsLoading}
+                  onClick={() => void refreshAnalyticsSummary()}
+                >
+                  <RefreshCw size={16} />
+                  {analyticsLoading ? 'Đang làm mới' : 'Làm mới'}
+                </button>
+              </div>
+
+              <div className="admin-placeholder-note">
+                <ShieldCheck size={17} />
+                <span>
+                  Dữ liệu phân tích chỉ lưu metadata tổng hợp, không lưu nội dung tài liệu, token
+                  hoặc presigned URL.
+                </span>
+              </div>
+
+              {analyticsError && (
+                <p className="document-load-error" role="alert">
+                  {analyticsError}
+                </p>
+              )}
+              {analyticsLoading && (
+                <p className="document-view-context" role="status">
+                  Đang tải số liệu phân tích...
+                </p>
+              )}
+
+              {analyticsSummary && (
+                <>
+                  <div className="admin-summary-grid analytics-summary-grid">
+                    <div className="admin-summary-card">
+                      <span>Yêu cầu upload</span>
+                      <strong>{analyticsSummary.totals.uploadIntentCreated}</strong>
+                    </div>
+                    <div className="admin-summary-card admin-summary-card--status">
+                      <span>Tài liệu sẵn sàng</span>
+                      <strong>{analyticsSummary.totals.ready}</strong>
+                    </div>
+                    <div className="admin-summary-card admin-summary-card--locked">
+                      <span>Bị từ chối</span>
+                      <strong>{analyticsSummary.totals.rejected}</strong>
+                    </div>
+                    <div className="admin-summary-card">
+                      <span>Tải xuống</span>
+                      <strong>{analyticsSummary.totals.downloadRequested}</strong>
+                    </div>
+                    <div className="admin-summary-card">
+                      <span>Yêu cầu chia sẻ</span>
+                      <strong>{analyticsSummary.totals.shareRequested}</strong>
+                    </div>
+                    <div className="admin-summary-card">
+                      <span>Chia sẻ đã duyệt</span>
+                      <strong>
+                        {analyticsSummary.totals.shareGranted +
+                          analyticsSummary.totals.shareApproved}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="analytics-tables">
+                    <section aria-labelledby="analytics-by-day-heading">
+                      <h3 id="analytics-by-day-heading">Xu hướng theo ngày</h3>
+                      <div className="analytics-table" role="table" aria-label="Xu hướng theo ngày">
+                        <div className="analytics-row analytics-row--header" role="row">
+                          <span role="columnheader">Ngày</span>
+                          <span role="columnheader">Upload</span>
+                          <span role="columnheader">Sẵn sàng</span>
+                          <span role="columnheader">Từ chối</span>
+                          <span role="columnheader">Tải xuống</span>
+                          <span role="columnheader">Chia sẻ</span>
+                        </div>
+                        {analyticsSummary.byDay.map((bucket) => (
+                          <div className="analytics-row" role="row" key={bucket.key}>
+                            <span role="cell">{bucket.label}</span>
+                            <span role="cell">{bucket.uploadIntentCreated}</span>
+                            <span role="cell">{bucket.ready}</span>
+                            <span role="cell">{bucket.rejected}</span>
+                            <span role="cell">{bucket.downloadRequested}</span>
+                            <span role="cell">
+                              {bucket.shareRequested + bucket.shareGranted + bucket.shareApproved}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    <section aria-labelledby="analytics-by-department-heading">
+                      <h3 id="analytics-by-department-heading">Theo phòng ban</h3>
+                      {analyticsSummary.byDepartment.length === 0 ? (
+                        <div className="empty-state">
+                          <BarChart3 size={28} />
+                          <h3>Chưa có dữ liệu phòng ban</h3>
+                          <p>Upload, tải xuống và chia sẻ mới sẽ xuất hiện tại đây.</p>
+                        </div>
+                      ) : (
+                        <div
+                          className="analytics-table analytics-table--compact"
+                          role="table"
+                          aria-label="Phân tích theo phòng ban"
+                        >
+                          <div className="analytics-row analytics-row--header" role="row">
+                            <span role="columnheader">Phòng ban</span>
+                            <span role="columnheader">Upload</span>
+                            <span role="columnheader">Sẵn sàng</span>
+                            <span role="columnheader">Tải xuống</span>
+                            <span role="columnheader">Chia sẻ</span>
+                          </div>
+                          {analyticsSummary.byDepartment.map((bucket) => (
+                            <div className="analytics-row" role="row" key={bucket.key}>
+                              <span role="cell">{departmentLabelFor(bucket.key)}</span>
+                              <span role="cell">{bucket.uploadIntentCreated}</span>
+                              <span role="cell">{bucket.ready}</span>
+                              <span role="cell">{bucket.downloadRequested}</span>
+                              <span role="cell">
+                                {bucket.shareRequested +
+                                  bucket.shareGranted +
+                                  bucket.shareApproved}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    <section aria-labelledby="analytics-by-classification-heading">
+                      <h3 id="analytics-by-classification-heading">Theo phân loại</h3>
+                      {analyticsSummary.byClassification.length === 0 ? (
+                        <div className="empty-state">
+                          <ShieldCheck size={28} />
+                          <h3>Chưa có dữ liệu phân loại</h3>
+                          <p>Các tài liệu được xử lý xong sẽ bổ sung số liệu phân loại.</p>
+                        </div>
+                      ) : (
+                        <div
+                          className="analytics-table analytics-table--compact"
+                          role="table"
+                          aria-label="Phân tích theo phân loại"
+                        >
+                          <div className="analytics-row analytics-row--header" role="row">
+                            <span role="columnheader">Phân loại</span>
+                            <span role="columnheader">Upload</span>
+                            <span role="columnheader">Sẵn sàng</span>
+                            <span role="columnheader">Từ chối</span>
+                            <span role="columnheader">Tải xuống</span>
+                          </div>
+                          {analyticsSummary.byClassification.map((bucket) => (
+                            <div className="analytics-row" role="row" key={bucket.key}>
+                              <span role="cell">
+                                {analyticsClassificationLabels[bucket.label] ?? bucket.label}
+                              </span>
+                              <span role="cell">{bucket.uploadIntentCreated}</span>
+                              <span role="cell">{bucket.ready}</span>
+                              <span role="cell">{bucket.rejected}</span>
+                              <span role="cell">{bucket.downloadRequested}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                </>
+              )}
+
+              {!analyticsLoading && !analyticsError && !analyticsSummary && (
+                <div className="empty-state">
+                  <BarChart3 size={28} />
+                  <h3>Chưa có số liệu phân tích</h3>
+                  <p>Các event upload, tải xuống và chia sẻ mới sẽ được tổng hợp tại đây.</p>
+                </div>
+              )}
+            </section>
+          )}
+
           {createUserOpen && canManageSystem && (
             <div className="share-modal-backdrop" role="presentation">
               <form
@@ -2633,7 +2879,7 @@ export function App() {
           </div>
           )}
 
-          {!isAdminView && !isAdminAuditView && (
+          {!isAdminView && !isAdminAuditView && !isAnalyticsView && (
           <div className={isOverviewView ? 'content-grid' : 'content-grid content-grid--single'}>
             <section className="document-panel" aria-labelledby="recent-heading">
               <div className="panel-heading">

@@ -92,7 +92,7 @@ describe('createUploadIntent', () => {
     expect(signedUrl.searchParams.get('x-amz-meta-document-id')).toBe('document-1');
     expect(signedUrl.searchParams.get('x-amz-meta-checksum-sha256')).toBe('a'.repeat(64));
     expect(signedUrl.searchParams.get('x-amz-meta-owner-id')).toBe(user.userId);
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
     expect(send.mock.calls[2]?.[0]).toEqual(
       expect.objectContaining({
         input: expect.objectContaining({
@@ -150,6 +150,6 @@ describe('createUploadIntent', () => {
       },
     );
 
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
   });
 });

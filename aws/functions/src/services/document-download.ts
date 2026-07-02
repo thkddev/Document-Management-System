@@ -1,6 +1,7 @@
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { DocumentPrincipal, DownloadIntent } from '../domain/models.js';
+import { writeAnalyticsEventBestEffort } from './analytics.js';
 import { writeAuditEvent } from './audit.js';
 import { loadAuthorizedDocument, type DocumentAccessDeps } from './document-access.js';
 
@@ -91,6 +92,25 @@ export async function createDownloadIntent(
       outcome: 'SUCCESS',
       occurredAt: now.toISOString(),
       requestId: deps.requestId,
+    },
+    deps,
+  );
+
+  await writeAnalyticsEventBestEffort(
+    {
+      eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+      actorId: principal.userId,
+      ...(principal.email ? { actorEmail: principal.email } : {}),
+      actorDepartmentId: principal.departmentId,
+      actorRoles: principal.roles,
+      documentId,
+      documentDepartmentId: document.detail.departmentId,
+      classification: document.detail.classification,
+      fileType: document.detail.contentType,
+      sizeBytes: document.detail.sizeBytes,
+      status: document.detail.status,
+      outcome: 'SUCCESS',
+      occurredAt: now.toISOString(),
     },
     deps,
   );

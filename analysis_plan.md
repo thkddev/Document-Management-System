@@ -69,7 +69,7 @@ Quy tắc:
 | P5  | Document Core           | `NOT_STARTED` | P4             | Metadata, detail, download, delete            |
 | P6  | Versioning và Search    | `NOT_STARTED` | P5             | Immutable versions, metadata search           |
 | P7  | Sharing và Audit        | `NOT_STARTED` | P5, P6         | Permission, sharing, audit history            |
-| P8  | Analytics MVP           | `NOT_STARTED` | Event từ P4-P7 | Metrics, export, dashboard/query              |
+| P8  | Analytics MVP           | `IN_PROGRESS` | Event từ P4-P7 | Metrics, dashboard/query MVP                  |
 | P9  | Hardening và Release    | `NOT_STARTED` | P3-P8          | Staging sign-off, production release          |
 
 ## 5. Phase 0 - Business và Data Policy
@@ -439,7 +439,7 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 **Mục tiêu:** Quản lý version bất biến và tìm kiếm metadata hiệu quả.
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `IN_PROGRESS`
 
 ### Versioning
 
@@ -595,20 +595,20 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 **Mục tiêu:** Tạo dữ liệu phân tích đáng tin cậy mà không làm chậm request chính.
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `IN_PROGRESS`
 
 ### Event foundation
 
-- [ ] Chốt event schema version 1.
-- [ ] Tạo `eventId` và deduplication strategy.
-- [ ] Phân biệt audit event và product analytics event.
-- [ ] Không lưu nội dung tài liệu, token hoặc presigned URL.
-- [ ] Ghi UTC timestamp, actor, department, document, version và outcome.
+- [x] Chốt event schema version 1 cho P8.1.
+- [x] Tạo `eventId` và deduplication strategy.
+- [x] Phân biệt audit event và product analytics event trong spec P8.1.
+- [x] Không lưu nội dung tài liệu, token hoặc presigned URL.
+- [x] Ghi UTC timestamp, actor, department, document, version và outcome.
 
 ### MVP pipeline
 
 - [ ] Export/snapshot dữ liệu cần thiết sang S3 analytics zone.
-- [ ] Partition dữ liệu theo ngày và event type.
+- [x] Partition dữ liệu theo ngày và event type cho P8.1 trong DynamoDB.
 - [ ] Cấu hình retention và lifecycle.
 - [ ] Tạo truy vấn Athena hoặc công cụ tương đương.
 - [ ] Đối soát metric với dữ liệu vận hành.
@@ -617,7 +617,7 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 - [ ] Total storage và growth rate.
 - [ ] Storage theo phòng ban và file type.
-- [ ] Upload/download trend.
+- [x] Upload/download trend MVP.
 - [ ] Active users theo kỳ.
 - [ ] Zero-result rate và search success.
 - [ ] Access denied và bulk download alerts.
@@ -626,7 +626,7 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 ### Dashboard/Reporting
 
-- [ ] Dashboard quản trị hệ thống.
+- [x] Dashboard quản trị hệ thống MVP.
 - [ ] Dashboard phòng ban có row-level access.
 - [ ] Dashboard bảo mật.
 - [ ] Báo cáo tổng hợp cho ban giám đốc.
@@ -637,6 +637,14 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - Dashboard không lộ dữ liệu giữa phòng ban.
 - Event trùng hoặc đến muộn không làm sai số liệu ngoài tolerance đã định.
 - Analytics failure không làm thất bại upload/download request.
+
+### P8.1 - Analytics MVP gọn
+
+- [x] Chốt thiết kế analytics event riêng trong DynamoDB hiện có.
+- [x] Ghi analytics event best-effort cho upload, scan, download và share.
+- [x] Tạo API `GET /analytics/summary`.
+- [x] Thêm màn hình `Phân tích` cho System Admin.
+- [x] Bổ sung test backend/frontend cho metrics MVP.
 
 ## 14. Phase 9 - Hardening và Release
 

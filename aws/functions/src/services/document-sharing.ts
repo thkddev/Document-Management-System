@@ -16,6 +16,7 @@ import {
   type DocumentClassification,
   type DocumentPrincipal,
 } from '../domain/models.js';
+import { writeAnalyticsEventBestEffort } from './analytics.js';
 import { writeAuditEvent } from './audit.js';
 
 export class DocumentShareValidationError extends Error {
@@ -304,6 +305,41 @@ async function writeShareGrantedAudit(
   );
 }
 
+async function writeShareAnalytics(
+  eventType:
+    | 'DOCUMENT_SHARE_REQUESTED'
+    | 'DOCUMENT_SHARE_GRANTED'
+    | 'DOCUMENT_SHARE_APPROVED'
+    | 'DOCUMENT_SHARE_REJECTED'
+    | 'DOCUMENT_SHARE_REVOKED',
+  document: DocumentRecord,
+  principal: DocumentPrincipal,
+  deps: DocumentShareDeps,
+  occurredAt: string,
+  outcome: 'SUCCESS' | 'REJECTED',
+  targetDepartmentId: string,
+  reason?: string,
+): Promise<void> {
+  await writeAnalyticsEventBestEffort(
+    {
+      eventType,
+      actorId: principal.userId,
+      ...(principal.email ? { actorEmail: principal.email } : {}),
+      actorDepartmentId: principal.departmentId,
+      actorRoles: principal.roles,
+      documentId: document.documentId,
+      documentDepartmentId: document.departmentId,
+      classification: document.classification,
+      outcome,
+      status: 'READY',
+      ...(reason ? { reason } : {}),
+      eventId: `analytics-${document.documentId}-${eventType}-${targetDepartmentId}-${occurredAt}`,
+      occurredAt,
+    },
+    deps,
+  );
+}
+
 export async function createDepartmentShare(
   documentId: string,
   targetDepartmentIdInput: unknown,
@@ -347,6 +383,15 @@ export async function createDepartmentShare(
       throw err;
     }
     await writeShareGrantedAudit(document, targetDepartmentId, principal, deps, now);
+    await writeShareAnalytics(
+      'DOCUMENT_SHARE_GRANTED',
+      document,
+      principal,
+      deps,
+      now,
+      'SUCCESS',
+      targetDepartmentId,
+    );
     return { mode: 'GRANTED', documentId: document.documentId, targetDepartmentId };
   }
 
@@ -422,6 +467,15 @@ export async function createDepartmentShare(
       },
     },
     deps,
+  );
+  await writeShareAnalytics(
+    'DOCUMENT_SHARE_REQUESTED',
+    document,
+    principal,
+    deps,
+    now,
+    'SUCCESS',
+    targetDepartmentId,
   );
   return {
     mode: 'PENDING_APPROVAL',
@@ -518,6 +572,15 @@ export async function revokeDepartmentShare(
       },
     },
     deps,
+  );
+  await writeShareAnalytics(
+    'DOCUMENT_SHARE_REVOKED',
+    document,
+    principal,
+    deps,
+    now,
+    'SUCCESS',
+    targetDepartmentId,
   );
   return { documentId: document.documentId, targetDepartmentId, status: 'REVOKED' };
 }
@@ -708,6 +771,24 @@ export async function approveShareRequest(
     now,
     shareRequestId,
   );
+  await writeShareAnalytics(
+    'DOCUMENT_SHARE_APPROVED',
+    document,
+    principal,
+    deps,
+    now,
+    'SUCCESS',
+    request.targetDepartmentId,
+  );
+  await writeShareAnalytics(
+    'DOCUMENT_SHARE_GRANTED',
+    document,
+    principal,
+    deps,
+    now,
+    'SUCCESS',
+    request.targetDepartmentId,
+  );
   return { shareRequestId, status: 'APPROVED' };
 }
 
@@ -785,6 +866,16 @@ export async function rejectShareRequest(
       },
     },
     deps,
+  );
+  await writeShareAnalytics(
+    'DOCUMENT_SHARE_REJECTED',
+    document,
+    principal,
+    deps,
+    now,
+    'REJECTED',
+    request.targetDepartmentId,
+    reason,
   );
   return { shareRequestId, status: 'REJECTED' };
 }

@@ -271,6 +271,26 @@ export class DmsStack extends cdk.Stack {
       }),
     );
 
+    const analyticsFunction = new lambda.Function(this, 'AnalyticsFunction', {
+      code: lambda.Code.fromAsset(path.join(currentDirectory, '../../functions/dist')),
+      handler: 'handlers/analytics.handler',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(15),
+      tracing: lambda.Tracing.ACTIVE,
+      logGroup: new logs.LogGroup(this, 'AnalyticsFunctionLogs', {
+        retention: isProduction ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.TWO_WEEKS,
+        removalPolicy,
+      }),
+      environment: {
+        TABLE_NAME: table.tableName,
+        ENVIRONMENT_NAME: props.environmentName,
+        CORS_ALLOW_ORIGIN: corsAllowOrigin,
+      },
+    });
+    table.grantReadData(analyticsFunction);
+
     const downloadIntentFunction = new lambda.Function(this, 'DownloadIntentFunction', {
       code: lambda.Code.fromAsset(path.join(currentDirectory, '../../functions/dist')),
       handler: 'handlers/download-intents.handler',
@@ -619,6 +639,14 @@ export class DmsStack extends cdk.Stack {
     adminUsersResource
       .addResource('audit-events')
       .addMethod('GET', new apigateway.LambdaIntegration(adminUsersFunction), {
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+      });
+
+    api.root
+      .addResource('analytics')
+      .addResource('summary')
+      .addMethod('GET', new apigateway.LambdaIntegration(analyticsFunction), {
         authorizer,
         authorizationType: apigateway.AuthorizationType.COGNITO,
       });
