@@ -29,7 +29,15 @@ export interface AnalyticsSummary {
   byClassification: AnalyticsSummaryBucket[];
 }
 
-export function getAnalyticsSummary(days = 7): Promise<AnalyticsSummary> {
-  const params = new URLSearchParams({ days: String(days) });
+export interface AnalyticsSummaryFilters {
+  days?: number;
+  departmentId?: string;
+  classification?: string;
+}
+
+export function getAnalyticsSummary(filters: AnalyticsSummaryFilters = {}): Promise<AnalyticsSummary> {
+  const params = new URLSearchParams({ days: String(filters.days ?? 7) });
+  if (filters.departmentId) params.set('departmentId', filters.departmentId);
+  if (filters.classification) params.set('classification', filters.classification);
   return apiFetch<AnalyticsSummary>(`/analytics/summary?${params.toString()}`);
 }

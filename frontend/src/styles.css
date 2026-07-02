@@ -1338,6 +1338,45 @@ select:focus-visible {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
+.analytics-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.analytics-filters {
+  display: grid;
+  grid-template-columns: 180px minmax(180px, 1fr) minmax(180px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.analytics-filters label {
+  display: grid;
+  gap: 6px;
+}
+
+.analytics-filters span {
+  color: #637176;
+  font-family: 'Cascadia Mono', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.analytics-filters select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  color: var(--ink);
+  border: 1px solid #cdd4cd;
+  background: rgba(255, 255, 255, 0.5);
+  font: inherit;
+  font-size: 12px;
+}
+
 .analytics-tables {
   display: grid;
   gap: 22px;
@@ -2423,7 +2462,8 @@ select:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .admin-filters {
+  .admin-filters,
+  .analytics-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -2632,8 +2672,18 @@ select:focus-visible {
     flex-direction: column;
   }
 
+  .analytics-toolbar-actions {
+    justify-content: stretch;
+  }
+
+  .analytics-toolbar-actions .quiet-button {
+    justify-content: center;
+    flex: 1 1 150px;
+  }
+
   .admin-summary-grid,
   .admin-filters,
+  .analytics-filters,
   .admin-user-row,
   .admin-audit-row {
     grid-template-columns: 1fr;

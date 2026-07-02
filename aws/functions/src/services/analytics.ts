@@ -58,6 +58,8 @@ interface AnalyticsEventRecord extends WriteAnalyticsEventInput {
 
 export interface ListAnalyticsSummaryInput {
   days?: number;
+  departmentId?: string;
+  classification?: DocumentClassification;
 }
 
 function emptyMetrics(): AnalyticsMetricSet {
@@ -210,6 +212,22 @@ function toAnalyticsEvent(raw: Record<string, unknown>): {
   return event;
 }
 
+function matchesAnalyticsFilter(
+  event: NonNullable<ReturnType<typeof toAnalyticsEvent>>,
+  input: ListAnalyticsSummaryInput,
+): boolean {
+  if (input.departmentId) {
+    const eventDepartmentId = event.documentDepartmentId ?? event.actorDepartmentId;
+    if (eventDepartmentId !== input.departmentId) return false;
+  }
+
+  if (input.classification && event.classification !== input.classification) {
+    return false;
+  }
+
+  return true;
+}
+
 export async function getAnalyticsSummary(
   deps: AnalyticsDeps,
   input: ListAnalyticsSummaryInput = {},
@@ -245,6 +263,7 @@ export async function getAnalyticsSummary(
     for (const item of response.Items ?? []) {
       const event = toAnalyticsEvent(unmarshall(item));
       if (!event) continue;
+      if (!matchesAnalyticsFilter(event, input)) continue;
       addMetric(totals, event.eventType);
       addMetric(bucketFor(dayBuckets, event.date, event.date), event.eventType);
       addMetric(

@@ -140,5 +140,23 @@ describe('analytics service', () => {
       uploadIntentCreated: 1,
       ready: 1,
     });
+
+    const filteredSummary = await getAnalyticsSummary(
+      {
+        dynamodb: { send } as unknown as Pick<DynamoDBClient, 'send'>,
+        tableName: 'dms-test',
+        now: () => new Date('2026-07-02T10:00:00.000Z'),
+      },
+      { days: 2, departmentId: 'TECH', classification: 'INTERNAL' },
+    );
+
+    expect(filteredSummary.totals).toMatchObject({
+      uploadIntentCreated: 1,
+      ready: 1,
+      rejected: 0,
+      downloadRequested: 0,
+    });
+    expect(filteredSummary.byDepartment).toHaveLength(1);
+    expect(filteredSummary.byClassification).toHaveLength(1);
   });
 });

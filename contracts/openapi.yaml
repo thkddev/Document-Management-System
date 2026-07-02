@@ -205,6 +205,19 @@ paths:
             maximum: 30
             default: 7
           description: Số ngày gần nhất cần tổng hợp.
+        - name: departmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [HR, TECH, SA]
+          description: Chỉ tổng hợp event thuộc phòng ban này.
+        - name: classification
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DocumentClassification'
+          description: Chỉ tổng hợp event thuộc phân loại tài liệu này.
       responses:
         '200':
           description: Số liệu upload, xử lý, tải xuống và chia sẻ đã tổng hợp
@@ -216,6 +229,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /documents:
     get:
       operationId: listDocuments

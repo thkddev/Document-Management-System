@@ -646,6 +646,27 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Thêm màn hình `Phân tích` cho System Admin.
 - [x] Bổ sung test backend/frontend cho metrics MVP.
 
+### P8.2 - Bộ lọc phân tích
+
+- [x] Thêm filter `days`, `departmentId` và `classification` cho API `GET /analytics/summary`.
+- [x] Thêm bộ lọc thời gian, phòng ban và phân loại trên màn hình `Phân tích`.
+- [x] Giữ dữ liệu analytics ở mức metadata tổng hợp, không lộ nội dung file hoặc token.
+- [x] Bổ sung test service, handler, API client và UI cho bộ lọc.
+
+### P8.3 - Xuất CSV phân tích
+
+- [x] Thêm nút `Xuất CSV` cho dữ liệu analytics đang hiển thị.
+- [x] CSV gồm tổng quan, xu hướng theo ngày, theo phòng ban và theo phân loại.
+- [x] Giữ P8.3 frontend-only để không tăng chi phí AWS.
+- [x] Bổ sung test tạo CSV và thao tác export trên UI.
+
+### P8.3.1 - Xuất Excel phân tích
+
+- [x] Thêm nút `Xuất Excel` cho dữ liệu analytics đang hiển thị.
+- [x] Tạo workbook `.xlsx` gồm bốn sheet: tổng quan, theo ngày, theo phòng ban và theo phân loại.
+- [x] Tránh dependency có cảnh báo high; dùng OOXML zip tối thiểu bằng `fflate`.
+- [x] Bổ sung test cấu trúc workbook và thao tác export trên UI.
+
 ## 14. Phase 9 - Hardening và Release
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.

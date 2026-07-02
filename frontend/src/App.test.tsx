@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { App } from './App';
+import { strFromU8, unzipSync } from 'fflate';
+import { App, buildAnalyticsCsv, buildAnalyticsWorkbookBytes } from './App';
 
 const mocks = vi.hoisted(() => ({
   createAdminUser: vi.fn(),
@@ -284,6 +285,54 @@ const analyticsSummary = {
   ],
 };
 
+describe('buildAnalyticsCsv', () => {
+  it('xuất dữ liệu phân tích theo các khối chính', () => {
+    const csv = buildAnalyticsCsv(analyticsSummary, {
+      daysLabel: '7 ngày gần nhất',
+      departmentLabel: 'Kỹ thuật',
+      classificationLabel: 'Nội bộ',
+      exportedAt: '02/07/2026 17:40:00',
+    });
+
+    expect(csv).toContain('Báo cáo phân tích DMS');
+    expect(csv).toContain('Khoảng thời gian,7 ngày gần nhất');
+    expect(csv).toContain('Phòng ban,Kỹ thuật');
+    expect(csv).toContain('Tổng quan');
+    expect(csv).toContain('Xu hướng theo ngày');
+    expect(csv).toContain('Theo phòng ban');
+    expect(csv).toContain('Theo phân loại');
+    expect(csv).toContain('Yêu cầu upload,3');
+  });
+
+  it('xuất workbook Excel có đủ các sheet phân tích', () => {
+    const bytes = buildAnalyticsWorkbookBytes(analyticsSummary, {
+      daysLabel: '7 ngày gần nhất',
+      departmentLabel: 'Kỹ thuật',
+      classificationLabel: 'Nội bộ',
+      exportedAt: '02/07/2026 17:40:00',
+    });
+
+    const files = unzipSync(bytes);
+    const workbookFile = files['xl/workbook.xml'];
+    const firstSheetFile = files['xl/worksheets/sheet1.xml'];
+    const firstTableFile = files['xl/tables/table1.xml'];
+    expect(workbookFile).toBeDefined();
+    expect(firstSheetFile).toBeDefined();
+    expect(firstTableFile).toBeDefined();
+    if (!workbookFile || !firstSheetFile || !firstTableFile) {
+      throw new Error('Workbook không hợp lệ');
+    }
+    const workbookXml = strFromU8(workbookFile);
+    expect(workbookXml).toContain('Tong quan');
+    expect(workbookXml).toContain('Theo ngay');
+    expect(workbookXml).toContain('Theo phong ban');
+    expect(workbookXml).toContain('Theo phan loai');
+    expect(strFromU8(firstSheetFile)).toContain('<tableParts count="1">');
+    expect(strFromU8(firstTableFile)).toContain('TableStyleMedium2');
+    expect(strFromU8(firstSheetFile)).toContain('Yêu cầu upload');
+  });
+});
+
 describe('App', () => {
   function LocationProbe() {
     const location = useLocation();
@@ -402,8 +451,47 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Phân tích' }));
 
     expect(screen.getByRole('heading', { name: 'Phân tích hệ thống' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Số liệu 7 ngày gần nhất' })).toBeInTheDocument();
-    await waitFor(() => expect(mocks.getAnalyticsSummary).toHaveBeenCalledWith(7));
+    const analyticsPanel = screen
+      .getByRole('heading', { name: 'Số liệu phân tích' })
+      .closest('section');
+    expect(analyticsPanel).not.toBeNull();
+    await waitFor(() => expect(mocks.getAnalyticsSummary).toHaveBeenCalledWith({ days: 7 }));
+    fireEvent.change(within(analyticsPanel as HTMLElement).getByLabelText('Khoảng thời gian'), {
+      target: { value: '14' },
+    });
+    await waitFor(() => expect(mocks.getAnalyticsSummary).toHaveBeenLastCalledWith({ days: 14 }));
+    fireEvent.change(within(analyticsPanel as HTMLElement).getByLabelText('Phòng ban'), {
+      target: { value: 'TECH' },
+    });
+    fireEvent.change(within(analyticsPanel as HTMLElement).getByLabelText('Phân loại'), {
+      target: { value: 'INTERNAL' },
+    });
+    await waitFor(() =>
+      expect(mocks.getAnalyticsSummary).toHaveBeenLastCalledWith({
+        days: 14,
+        departmentId: 'TECH',
+        classification: 'INTERNAL',
+      }),
+    );
+    const createObjectURL = vi.fn(() => 'blob:analytics');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    fireEvent.click(within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất CSV' }));
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:analytics');
+    fireEvent.click(within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất Excel' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    anchorClick.mockRestore();
     expect(screen.getByText('Yêu cầu upload')).toBeInTheDocument();
     expect(screen.getByText('Theo phòng ban')).toBeInTheDocument();
     expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);

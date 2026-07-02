@@ -9,7 +9,10 @@ vi.mock('../src/services/analytics.js', () => ({ getAnalyticsSummary }));
 
 const { handler } = await import('../src/handlers/analytics.js');
 
-function createEvent(claims?: Record<string, unknown>): APIGatewayProxyEvent {
+function createEvent(
+  claims?: Record<string, unknown>,
+  queryStringParameters: APIGatewayProxyEvent['queryStringParameters'] = { days: '7' },
+): APIGatewayProxyEvent {
   return {
     body: null,
     headers: {},
@@ -19,7 +22,7 @@ function createEvent(claims?: Record<string, unknown>): APIGatewayProxyEvent {
     multiValueQueryStringParameters: null,
     path: '/analytics/summary',
     pathParameters: null,
-    queryStringParameters: { days: '7' },
+    queryStringParameters,
     resource: '/analytics/summary',
     stageVariables: null,
     requestContext: {
@@ -79,6 +82,47 @@ describe('GET /analytics/summary handler', () => {
       expect.objectContaining({ tableName: 'dms-test' }),
       { days: 7 },
     );
+  });
+
+  it('truyền bộ lọc phòng ban và phân loại vào service', async () => {
+    const response = await handler(
+      createEvent(
+        {
+          sub: 'admin-1',
+          email: 'admin@example.com',
+          'custom:departmentId': 'TECH',
+          'cognito:groups': 'SYSTEM_ADMIN',
+        },
+        { days: '14', departmentId: 'hr', classification: 'internal' },
+      ),
+      {} as never,
+      () => undefined,
+    );
+
+    expect(response?.statusCode).toBe(200);
+    expect(getAnalyticsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ tableName: 'dms-test' }),
+      { days: 14, departmentId: 'HR', classification: 'INTERNAL' },
+    );
+  });
+
+  it('báo lỗi khi bộ lọc không hợp lệ', async () => {
+    const response = await handler(
+      createEvent(
+        {
+          sub: 'admin-1',
+          email: 'admin@example.com',
+          'custom:departmentId': 'TECH',
+          'cognito:groups': 'SYSTEM_ADMIN',
+        },
+        { classification: 'SECRET' },
+      ),
+      {} as never,
+      () => undefined,
+    );
+
+    expect(response?.statusCode).toBe(400);
+    expect(getAnalyticsSummary).not.toHaveBeenCalled();
   });
 
   it('từ chối nhân viên thường', async () => {

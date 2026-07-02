@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import type { APIGatewayProxyHandler, APIGatewayProxyResult } from 'aws-lambda';
+import { documentClassifications, type DocumentClassification } from '../domain/models.js';
 import { getAnalyticsSummary } from '../services/analytics.js';
 import { documentPrincipalFromClaims } from '../shared/auth.js';
 import { errorResponse, jsonResponse } from '../shared/http.js';
@@ -10,6 +11,20 @@ function parseDays(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseDepartmentId(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toUpperCase();
+  return /^[A-Z]{2,20}$/.test(normalized) ? normalized : undefined;
+}
+
+function parseClassification(raw: string | undefined): DocumentClassification | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toUpperCase();
+  return documentClassifications.includes(normalized as DocumentClassification)
+    ? (normalized as DocumentClassification)
+    : undefined;
 }
 
 export const handler: APIGatewayProxyHandler = async (event): Promise<APIGatewayProxyResult> => {
@@ -48,11 +63,42 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
   }
 
   try {
-    const days = parseDays(event.queryStringParameters?.days);
-    const summary = await getAnalyticsSummary(
-      { dynamodb, tableName: process.env.TABLE_NAME },
-      days === undefined ? {} : { days },
-    );
+    const query = event.queryStringParameters ?? {};
+    const days = parseDays(query.days);
+    const departmentId = parseDepartmentId(query.departmentId);
+    const classification = parseClassification(query.classification);
+
+    if (query.days && days === undefined) {
+      return errorResponse(400, {
+        code: 'INVALID_ANALYTICS_FILTER',
+        message: 'Bộ lọc phân tích không hợp lệ.',
+        requestId,
+      });
+    }
+
+    if (query.departmentId && departmentId === undefined) {
+      return errorResponse(400, {
+        code: 'INVALID_ANALYTICS_FILTER',
+        message: 'Bộ lọc phân tích không hợp lệ.',
+        requestId,
+      });
+    }
+
+    if (query.classification && classification === undefined) {
+      return errorResponse(400, {
+        code: 'INVALID_ANALYTICS_FILTER',
+        message: 'Bộ lọc phân tích không hợp lệ.',
+        requestId,
+      });
+    }
+
+    const input: { days?: number; departmentId?: string; classification?: DocumentClassification } =
+      {};
+    if (days !== undefined) input.days = days;
+    if (departmentId !== undefined) input.departmentId = departmentId;
+    if (classification !== undefined) input.classification = classification;
+
+    const summary = await getAnalyticsSummary({ dynamodb, tableName: process.env.TABLE_NAME }, input);
     return jsonResponse(200, summary);
   } catch (err) {
     console.error('getAnalyticsSummary failed', { requestId, err });

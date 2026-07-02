@@ -12,8 +12,10 @@ describe('analytics client', () => {
   it('lấy số liệu phân tích theo số ngày', async () => {
     apiFetch.mockResolvedValue({ totals: {}, byDay: [] });
 
-    await getAnalyticsSummary(14);
+    await getAnalyticsSummary({ days: 14, departmentId: 'TECH', classification: 'INTERNAL' });
 
-    expect(apiFetch).toHaveBeenCalledWith('/analytics/summary?days=14');
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/analytics/summary?days=14&departmentId=TECH&classification=INTERNAL',
+    );
   });
 });

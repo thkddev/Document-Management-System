@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { strToU8, zipSync } from 'fflate';
 import {
   Archive,
   BarChart3,
@@ -83,6 +84,7 @@ type AdminRoleFilter = 'ALL' | 'SYSTEM_ADMIN' | 'DEPARTMENT_ADMIN' | 'EMPLOYEE';
 type AdminStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
 type AdminAuditActionFilter = 'ALL' | AdminAuditEvent['action'];
 type AdminAuditOutcomeFilter = 'ALL' | AdminAuditEvent['outcome'];
+type AnalyticsDaysFilter = 7 | 14 | 30;
 type AdminRole = AdminUserRole;
 
 interface AppNotification {
@@ -290,6 +292,331 @@ function departmentLabelFor(departmentId: string): string {
   return departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId;
 }
 
+function escapeCsvCell(value: string | number): string {
+  const text = String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function csvRow(values: Array<string | number>): string {
+  return values.map(escapeCsvCell).join(',');
+}
+
+function analyticsRows(
+  title: string,
+  rows: AnalyticsSummary['byDay'],
+  firstColumnLabel: string,
+  formatLabel: (bucket: AnalyticsSummary['byDay'][number]) => string,
+): string[] {
+  return [
+    title,
+    csvRow([firstColumnLabel, ...analyticsMetricColumns.map((column) => column.label)]),
+    ...rows.map((bucket) =>
+      csvRow([formatLabel(bucket), ...analyticsMetricColumns.map((column) => bucket[column.key])]),
+    ),
+  ];
+}
+
+export function buildAnalyticsCsv(
+  summary: AnalyticsSummary,
+  filters: {
+    daysLabel: string;
+    departmentLabel: string;
+    classificationLabel: string;
+    exportedAt: string;
+  },
+): string {
+  const lines = [
+    csvRow(['Báo cáo phân tích DMS']),
+    csvRow(['Xuất lúc', filters.exportedAt]),
+    csvRow(['Khoảng thời gian', filters.daysLabel]),
+    csvRow(['Phòng ban', filters.departmentLabel]),
+    csvRow(['Phân loại', filters.classificationLabel]),
+    csvRow(['Từ ngày', summary.range.from]),
+    csvRow(['Đến ngày', summary.range.to]),
+    '',
+    'Tổng quan',
+    csvRow(['Chỉ số', 'Giá trị']),
+    ...analyticsMetricColumns.map((column) => csvRow([column.label, summary.totals[column.key]])),
+    '',
+    ...analyticsRows('Xu hướng theo ngày', summary.byDay, 'Ngày', (bucket) => bucket.label),
+    '',
+    ...analyticsRows('Theo phòng ban', summary.byDepartment, 'Phòng ban', (bucket) =>
+      departmentLabelFor(bucket.key),
+    ),
+    '',
+    ...analyticsRows('Theo phân loại', summary.byClassification, 'Phân loại', (bucket) =>
+      analyticsClassificationLabels[bucket.key] ?? bucket.label,
+    ),
+  ];
+
+  return `${lines.join('\n')}\n`;
+}
+
+function downloadCsvFile(fileName: string, content: string): void {
+  const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+type WorkbookCell = string | number;
+
+interface AnalyticsWorkbookSheet {
+  name: string;
+  rows: WorkbookCell[][];
+}
+
+function escapeXml(value: string | number): string {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;');
+}
+
+function columnName(index: number): string {
+  let value = index;
+  let name = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    value = Math.floor((value - 1) / 26);
+  }
+  return name;
+}
+
+function sheetRowsXml(rows: WorkbookCell[][]): string {
+  return rows
+    .map((row, rowIndex) => {
+      const cells = row
+        .map((cell, columnIndex) => {
+          const address = `${columnName(columnIndex + 1)}${rowIndex + 1}`;
+          const style = rowIndex === 0 ? ' s="1"' : '';
+          if (typeof cell === 'number') {
+            return `<c r="${address}"${style}><v>${cell}</v></c>`;
+          }
+          return `<c r="${address}" t="inlineStr"${style}><is><t>${escapeXml(cell)}</t></is></c>`;
+        })
+        .join('');
+      return `<row r="${rowIndex + 1}">${cells}</row>`;
+    })
+    .join('');
+}
+
+function columnWidthsXml(rows: WorkbookCell[][]): string {
+  const columnCount = Math.max(...rows.map((row) => row.length), 1);
+  const widths = Array.from({ length: columnCount }, (_, index) => {
+    const maxLength = Math.max(
+      ...rows.map((row) => String(row[index] ?? '').length),
+      index === 0 ? 12 : 10,
+    );
+    return `<col min="${index + 1}" max="${index + 1}" width="${Math.min(Math.max(maxLength + 2, 12), 34)}" customWidth="1"/>`;
+  });
+  return `<cols>${widths.join('')}</cols>`;
+}
+
+function worksheetXml(rows: WorkbookCell[][], tableId: number): string {
+  const lastColumn = columnName(Math.max(...rows.map((row) => row.length), 1));
+  const lastRow = Math.max(rows.length, 1);
+  const range = `A1:${lastColumn}${lastRow}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <dimension ref="${range}"/>
+  <sheetViews><sheetView workbookViewId="0"/></sheetViews>
+  ${columnWidthsXml(rows)}
+  <sheetData>${sheetRowsXml(rows)}</sheetData>
+  <tableParts count="1"><tablePart r:id="rId1"/></tableParts>
+</worksheet>`;
+}
+
+function worksheetRelsXml(tableId: number): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table${tableId}.xml"/>
+</Relationships>`;
+}
+
+function tableXml(rows: WorkbookCell[][], tableId: number): string {
+  const lastColumn = columnName(Math.max(...rows.map((row) => row.length), 1));
+  const lastRow = Math.max(rows.length, 1);
+  const range = `A1:${lastColumn}${lastRow}`;
+  const headers = rows[0] ?? [];
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${tableId}" name="BangPhanTich${tableId}" displayName="BangPhanTich${tableId}" ref="${range}" totalsRowShown="0">
+  <autoFilter ref="${range}"/>
+  <tableColumns count="${headers.length}">${headers
+    .map((header, index) => `<tableColumn id="${index + 1}" name="${escapeXml(header)}"/>`)
+    .join('')}</tableColumns>
+  <tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>
+</table>`;
+}
+
+function workbookXml(sheets: AnalyticsWorkbookSheet[]): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>${sheets
+    .map(
+      (sheet, index) =>
+        `<sheet name="${escapeXml(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+    )
+    .join('')}</sheets>
+</workbook>`;
+}
+
+function workbookRelsXml(sheets: AnalyticsWorkbookSheet[]): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  ${sheets
+    .map(
+      (_sheet, index) =>
+        `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,
+    )
+    .join('')}
+  <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+}
+
+function contentTypesXml(sheets: AnalyticsWorkbookSheet[]): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  ${sheets
+    .map(
+      (_sheet, index) =>
+        `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+    )
+    .join('')}
+  ${sheets
+    .map(
+      (_sheet, index) =>
+        `<Override PartName="/xl/tables/table${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`,
+    )
+    .join('')}
+</Types>`;
+}
+
+const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+const workbookStylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="2">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+function analyticsWorkbookSheets(
+  summary: AnalyticsSummary,
+  filters: {
+    daysLabel: string;
+    departmentLabel: string;
+    classificationLabel: string;
+    exportedAt: string;
+  },
+): AnalyticsWorkbookSheet[] {
+  const metricHeaders = analyticsMetricColumns.map((column) => column.label);
+  const metricValues = (bucket: AnalyticsSummary['byDay'][number]) =>
+    analyticsMetricColumns.map((column) => bucket[column.key]);
+
+  return [
+    {
+      name: 'Tong quan',
+      rows: [
+        ['Chỉ số', 'Giá trị'],
+        ['Xuất lúc', filters.exportedAt],
+        ['Khoảng thời gian', filters.daysLabel],
+        ['Phòng ban', filters.departmentLabel],
+        ['Phân loại', filters.classificationLabel],
+        ['Từ ngày', summary.range.from],
+        ['Đến ngày', summary.range.to],
+        ...analyticsMetricColumns.map((column) => [column.label, summary.totals[column.key]]),
+      ],
+    },
+    {
+      name: 'Theo ngay',
+      rows: [['Ngày', ...metricHeaders], ...summary.byDay.map((bucket) => [bucket.label, ...metricValues(bucket)])],
+    },
+    {
+      name: 'Theo phong ban',
+      rows: [
+        ['Phòng ban', ...metricHeaders],
+        ...summary.byDepartment.map((bucket) => [departmentLabelFor(bucket.key), ...metricValues(bucket)]),
+      ],
+    },
+    {
+      name: 'Theo phan loai',
+      rows: [
+        ['Phân loại', ...metricHeaders],
+        ...summary.byClassification.map((bucket) => [
+          analyticsClassificationLabels[bucket.key] ?? bucket.label,
+          ...metricValues(bucket),
+        ]),
+      ],
+    },
+  ];
+}
+
+export function buildAnalyticsWorkbookBytes(
+  summary: AnalyticsSummary,
+  filters: {
+    daysLabel: string;
+    departmentLabel: string;
+    classificationLabel: string;
+    exportedAt: string;
+  },
+): Uint8Array {
+  const sheets = analyticsWorkbookSheets(summary, filters);
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(contentTypesXml(sheets)),
+    '_rels/.rels': strToU8(rootRelsXml),
+    'xl/workbook.xml': strToU8(workbookXml(sheets)),
+    'xl/_rels/workbook.xml.rels': strToU8(workbookRelsXml(sheets)),
+    'xl/styles.xml': strToU8(workbookStylesXml),
+  };
+  sheets.forEach((sheet, index) => {
+    const tableId = index + 1;
+    files[`xl/worksheets/sheet${tableId}.xml`] = strToU8(worksheetXml(sheet.rows, tableId));
+    files[`xl/worksheets/_rels/sheet${tableId}.xml.rels`] = strToU8(worksheetRelsXml(tableId));
+    files[`xl/tables/table${tableId}.xml`] = strToU8(tableXml(sheet.rows, tableId));
+  });
+  return zipSync(files);
+}
+
+function downloadXlsxFile(fileName: string, content: Uint8Array): void {
+  const buffer = new ArrayBuffer(content.byteLength);
+  new Uint8Array(buffer).set(content);
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 const adminRoleLabels: Record<AdminRole, string> = {
   SYSTEM_ADMIN: 'System Admin',
   DEPARTMENT_ADMIN: 'Department Admin',
@@ -346,6 +673,24 @@ const analyticsClassificationLabels: Record<string, string> = {
   RESTRICTED: 'Hạn chế',
   UNKNOWN: 'Không phân loại',
 };
+
+const analyticsDayOptions: Array<{ value: AnalyticsDaysFilter; label: string }> = [
+  { value: 7, label: '7 ngày gần nhất' },
+  { value: 14, label: '14 ngày gần nhất' },
+  { value: 30, label: '30 ngày gần nhất' },
+];
+
+const analyticsMetricColumns: Array<{ key: keyof AnalyticsSummary['totals']; label: string }> = [
+  { key: 'uploadIntentCreated', label: 'Yêu cầu upload' },
+  { key: 'ready', label: 'Tài liệu sẵn sàng' },
+  { key: 'rejected', label: 'Bị từ chối' },
+  { key: 'downloadRequested', label: 'Tải xuống' },
+  { key: 'shareRequested', label: 'Yêu cầu chia sẻ' },
+  { key: 'shareGranted', label: 'Chia sẻ trực tiếp' },
+  { key: 'shareApproved', label: 'Chia sẻ đã duyệt' },
+  { key: 'shareRejected', label: 'Chia sẻ bị từ chối' },
+  { key: 'shareRevoked', label: 'Chia sẻ đã thu hồi' },
+];
 
 const defaultCreateAdminUserForm: CreateAdminUserForm = {
   email: '',
@@ -727,6 +1072,9 @@ export function App() {
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState('');
   const [analyticsUpdatedAt, setAnalyticsUpdatedAt] = useState<string | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState<AnalyticsDaysFilter>(7);
+  const [analyticsDepartmentId, setAnalyticsDepartmentId] = useState('');
+  const [analyticsClassification, setAnalyticsClassification] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -1028,7 +1376,14 @@ export function App() {
 
     setAnalyticsLoading(true);
     try {
-      const summary = await getAnalyticsSummary(7);
+      const filters: {
+        days: AnalyticsDaysFilter;
+        departmentId?: string;
+        classification?: string;
+      } = { days: analyticsDays };
+      if (analyticsDepartmentId) filters.departmentId = analyticsDepartmentId;
+      if (analyticsClassification) filters.classification = analyticsClassification;
+      const summary = await getAnalyticsSummary(filters);
       setAnalyticsSummary(summary);
       setAnalyticsUpdatedAt(new Date().toISOString());
       setAnalyticsError('');
@@ -1037,7 +1392,47 @@ export function App() {
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [canManageSystem]);
+  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, canManageSystem]);
+
+  const exportAnalyticsSummary = useCallback((): void => {
+    if (!analyticsSummary) return;
+    const daysLabel =
+      analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
+      `${analyticsDays} ngày gần nhất`;
+    const departmentLabel = analyticsDepartmentId
+      ? departmentLabelFor(analyticsDepartmentId)
+      : 'Tất cả phòng ban';
+    const classificationLabel = analyticsClassification
+      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      : 'Tất cả phân loại';
+    const csv = buildAnalyticsCsv(analyticsSummary, {
+      daysLabel,
+      departmentLabel,
+      classificationLabel,
+      exportedAt: new Date().toLocaleString('vi-VN'),
+    });
+    downloadCsvFile(`phan-tich-dms-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, analyticsSummary]);
+
+  const exportAnalyticsWorkbook = useCallback((): void => {
+    if (!analyticsSummary) return;
+    const daysLabel =
+      analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
+      `${analyticsDays} ngày gần nhất`;
+    const departmentLabel = analyticsDepartmentId
+      ? departmentLabelFor(analyticsDepartmentId)
+      : 'Tất cả phòng ban';
+    const classificationLabel = analyticsClassification
+      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      : 'Tất cả phân loại';
+    const workbook = buildAnalyticsWorkbookBytes(analyticsSummary, {
+      daysLabel,
+      departmentLabel,
+      classificationLabel,
+      exportedAt: new Date().toLocaleString('vi-VN'),
+    });
+    downloadXlsxFile(`phan-tich-dms-${new Date().toISOString().slice(0, 10)}.xlsx`, workbook);
+  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, analyticsSummary]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2389,22 +2784,42 @@ export function App() {
               <div className="admin-toolbar">
                 <div>
                   <p className="section-kicker">Analytics MVP</p>
-                  <h2 id="analytics-heading">Số liệu 7 ngày gần nhất</h2>
+                  <h2 id="analytics-heading">Số liệu phân tích</h2>
                   {analyticsUpdatedAt && (
                     <p className="document-view-context">
                       Cập nhật lần cuối {formatRefreshTime(analyticsUpdatedAt)}
                     </p>
                   )}
                 </div>
-                <button
-                  className="quiet-button"
-                  type="button"
-                  disabled={analyticsLoading}
-                  onClick={() => void refreshAnalyticsSummary()}
-                >
-                  <RefreshCw size={16} />
-                  {analyticsLoading ? 'Đang làm mới' : 'Làm mới'}
-                </button>
+                <div className="analytics-toolbar-actions">
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    disabled={!analyticsSummary || analyticsLoading}
+                    onClick={exportAnalyticsSummary}
+                  >
+                    <Download size={16} />
+                    Xuất CSV
+                  </button>
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    disabled={!analyticsSummary || analyticsLoading}
+                    onClick={exportAnalyticsWorkbook}
+                  >
+                    <Download size={16} />
+                    Xuất Excel
+                  </button>
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    disabled={analyticsLoading}
+                    onClick={() => void refreshAnalyticsSummary()}
+                  >
+                    <RefreshCw size={16} />
+                    {analyticsLoading ? 'Đang làm mới' : 'Làm mới'}
+                  </button>
+                </div>
               </div>
 
               <div className="admin-placeholder-note">
@@ -2413,6 +2828,66 @@ export function App() {
                   Dữ liệu phân tích chỉ lưu metadata tổng hợp, không lưu nội dung tài liệu, token
                   hoặc presigned URL.
                 </span>
+              </div>
+
+              <div className="analytics-filters" aria-label="Bộ lọc phân tích">
+                <label>
+                  <span>Khoảng thời gian</span>
+                  <select
+                    value={analyticsDays}
+                    onChange={(event) =>
+                      setAnalyticsDays(Number(event.target.value) as AnalyticsDaysFilter)
+                    }
+                  >
+                    {analyticsDayOptions.map((option) => (
+                      <option value={option.value} key={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Phòng ban</span>
+                  <select
+                    value={analyticsDepartmentId}
+                    onChange={(event) => setAnalyticsDepartmentId(event.target.value)}
+                  >
+                    <option value="">Tất cả phòng ban</option>
+                    {departmentOptions.map((department) => (
+                      <option value={department.id} key={department.id}>
+                        {department.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Phân loại</span>
+                  <select
+                    value={analyticsClassification}
+                    onChange={(event) => setAnalyticsClassification(event.target.value)}
+                  >
+                    <option value="">Tất cả phân loại</option>
+                    {uploadClassifications.map((classification) => (
+                      <option value={classification.value} key={classification.value}>
+                        {classification.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  disabled={
+                    analyticsDays === 7 && !analyticsDepartmentId && !analyticsClassification
+                  }
+                  onClick={() => {
+                    setAnalyticsDays(7);
+                    setAnalyticsDepartmentId('');
+                    setAnalyticsClassification('');
+                  }}
+                >
+                  Xóa lọc
+                </button>
               </div>
 
               {analyticsError && (
