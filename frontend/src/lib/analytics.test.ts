@@ -30,6 +30,11 @@ describe('analytics client', () => {
 
     await expect(getAnalyticsSummary()).resolves.toMatchObject({
       byActor: [],
+      reconciliation: {
+        status: 'STABLE',
+        checkedAt: '',
+        checks: [],
+      },
       storage: {
         documentCount: 0,
         sizeBytes: 0,

@@ -8,6 +8,7 @@ import {
   buildAnalyticsWorkbookBytes,
   getAnalyticsSecuritySignals,
 } from './App';
+import type { AnalyticsSummary } from './lib/analytics';
 
 const mocks = vi.hoisted(() => ({
   createAdminUser: vi.fn(),
@@ -230,7 +231,7 @@ const adminAuditEvents = [
   },
 ];
 
-const analyticsSummary = {
+const analyticsSummary: AnalyticsSummary = {
   range: { days: 7, from: '2026-06-26', to: '2026-07-02' },
   totals: {
     uploadIntentCreated: 3,
@@ -306,6 +307,28 @@ const analyticsSummary = {
       shareRevoked: 0,
     },
   ],
+  reconciliation: {
+    status: 'NEEDS_REVIEW',
+    checkedAt: '2026-07-02T10:00:00.000Z',
+    checks: [
+      {
+        key: 'READY_COUNT',
+        label: 'Tài liệu sẵn sàng',
+        analyticsValue: 2,
+        metadataValue: 3,
+        delta: -1,
+        status: 'NEEDS_REVIEW',
+      },
+      {
+        key: 'REJECTED_COUNT',
+        label: 'Tài liệu bị từ chối',
+        analyticsValue: 1,
+        metadataValue: 1,
+        delta: 0,
+        status: 'STABLE',
+      },
+    ],
+  },
   storage: {
     documentCount: 3,
     sizeBytes: 3_670_016,
@@ -366,11 +389,16 @@ describe('buildAnalyticsCsv', () => {
     expect(csv).toContain('Phòng ban,Kỹ thuật');
     expect(csv).toContain('Tổng quan');
     expect(csv).toContain('Xu hướng theo ngày');
+    expect(csv).toContain('02/07/2026,3,2,1,4,1,1,1,0,0');
+    expect(csv).not.toContain('2026-07-02,3,2,1,4,1,1,1,0,0');
     expect(csv).toContain('Theo phòng ban');
     expect(csv).toContain('Theo phân loại');
     expect(csv).toContain('Theo người dùng');
     expect(csv).toContain('thkd811@gmail.com,Kỹ thuật,9,2,0,0,4,1,1,1,0,0');
     expect(csv).toContain('Yêu cầu upload,3');
+    expect(csv).toContain('Đối soát số liệu');
+    expect(csv).toContain('Trạng thái,Cần kiểm tra');
+    expect(csv).toContain('Tài liệu sẵn sàng,2,3,-1,Cần kiểm tra');
     expect(csv).toContain('Dung lượng lưu trữ');
     expect(csv).toContain('Tổng dung lượng bytes,3670016');
     expect(csv).toContain('Dung lượng theo loại file');
@@ -400,6 +428,7 @@ describe('buildAnalyticsCsv', () => {
     expect(workbookXml).toContain('Theo phong ban');
     expect(workbookXml).toContain('Theo phan loai');
     expect(workbookXml).toContain('Theo nguoi dung');
+    expect(workbookXml).toContain('Doi soat');
     expect(workbookXml).toContain('Dung luong PB');
     expect(workbookXml).toContain('Dung luong phan loai');
     expect(workbookXml).toContain('Dung luong file');
@@ -407,6 +436,12 @@ describe('buildAnalyticsCsv', () => {
     expect(strFromU8(firstTableFile)).toContain('TableStyleMedium2');
     expect(strFromU8(firstSheetFile)).toContain('Yêu cầu upload');
     expect(strFromU8(firstSheetFile)).toContain('Tổng dung lượng bytes');
+    expect(
+      Object.entries(files)
+        .filter(([path]) => path.startsWith('xl/worksheets/'))
+        .map(([, file]) => strFromU8(file))
+        .join('\n'),
+    ).toContain('02/07/2026');
   });
 
   it('xuất workbook Excel hợp lệ khi bảng dung lượng không có dữ liệu', () => {
@@ -434,10 +469,10 @@ describe('buildAnalyticsCsv', () => {
     );
 
     const files = unzipSync(bytes);
-    const emptyDepartmentSheet = files['xl/worksheets/sheet6.xml'];
-    const emptyDepartmentTable = files['xl/tables/table6.xml'];
-    const emptyClassificationTable = files['xl/tables/table7.xml'];
-    const emptyFileTypeTable = files['xl/tables/table8.xml'];
+    const emptyDepartmentSheet = files['xl/worksheets/sheet7.xml'];
+    const emptyDepartmentTable = files['xl/tables/table7.xml'];
+    const emptyClassificationTable = files['xl/tables/table8.xml'];
+    const emptyFileTypeTable = files['xl/tables/table9.xml'];
     expect(emptyDepartmentSheet).toBeDefined();
     expect(emptyDepartmentTable).toBeDefined();
     expect(emptyClassificationTable).toBeDefined();
@@ -662,10 +697,15 @@ describe('App', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     anchorClick.mockRestore();
     expect(screen.getByText('Yêu cầu upload')).toBeInTheDocument();
+    expect(screen.getByText('02/07/2026')).toBeInTheDocument();
+    expect(screen.queryByText('2026-07-02')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Tín hiệu bảo mật/ })).toBeInTheDocument();
     expect(screen.getByText('Có tín hiệu cần kiểm tra')).toBeInTheDocument();
     expect(screen.getByText('Tổng tín hiệu cần chú ý').nextElementSibling).toHaveTextContent('1');
     expect(screen.getByText('Chia sẻ đã thu hồi').nextElementSibling).toHaveTextContent('0');
+    expect(screen.getByRole('heading', { name: /Đối soát số liệu/ })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Đối soát số liệu phân tích' })).toBeInTheDocument();
+    expect(screen.getAllByText('Cần kiểm tra').length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: /Dung lượng lưu trữ/ })).toBeInTheDocument();
     expect(screen.getByText('Tổng dung lượng').nextElementSibling).toHaveTextContent('3,5 MB');
     expect(screen.getByText('Loại file lớn nhất').nextElementSibling).toHaveTextContent('PDF');

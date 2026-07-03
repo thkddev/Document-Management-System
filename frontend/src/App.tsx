@@ -186,6 +186,13 @@ function formatAnalyticsStorageSize(sizeBytes: number): string {
   return formatSize(sizeBytes);
 }
 
+function formatAnalyticsDayLabel(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  const [, year, month, day] = match;
+  return `${day}/${month}/${year}`;
+}
+
 function formatStorageGb(
   sizeBytes: number,
   options: { minimumFractionDigits?: number } = {},
@@ -375,6 +382,24 @@ function analyticsActorRows(title: string, rows: AnalyticsSummary['byActor']): s
   ];
 }
 
+function analyticsReconciliationRows(summary: AnalyticsSummary): string[] {
+  return [
+    'Đối soát số liệu',
+    csvRow(['Trạng thái', summary.reconciliation.status === 'STABLE' ? 'Ổn định' : 'Cần kiểm tra']),
+    csvRow(['Kiểm tra lúc', summary.reconciliation.checkedAt || 'Chưa có']),
+    csvRow(['Chỉ số', 'Analytics', 'Metadata', 'Độ lệch', 'Trạng thái']),
+    ...summary.reconciliation.checks.map((check) =>
+      csvRow([
+        check.label,
+        check.analyticsValue,
+        check.metadataValue,
+        check.delta,
+        check.status === 'STABLE' ? 'Ổn định' : 'Cần kiểm tra',
+      ]),
+    ),
+  ];
+}
+
 export function buildAnalyticsCsv(
   summary: AnalyticsSummary,
   filters: {
@@ -404,7 +429,11 @@ export function buildAnalyticsCsv(
     csvRow(['Dung lượng sẵn sàng bytes', summary.storage.readySizeBytes]),
     csvRow(['Dung lượng bị từ chối bytes', summary.storage.rejectedSizeBytes]),
     '',
-    ...analyticsRows('Xu hướng theo ngày', summary.byDay, 'Ngày', (bucket) => bucket.label),
+    ...analyticsReconciliationRows(summary),
+    '',
+    ...analyticsRows('Xu hướng theo ngày', summary.byDay, 'Ngày', (bucket) =>
+      formatAnalyticsDayLabel(bucket.label),
+    ),
     '',
     ...analyticsRows('Theo phòng ban', summary.byDepartment, 'Phòng ban', (bucket) =>
       departmentLabelFor(bucket.key),
@@ -661,7 +690,10 @@ function analyticsWorkbookSheets(
     },
     {
       name: 'Theo ngay',
-      rows: [['Ngày', ...metricHeaders], ...summary.byDay.map((bucket) => [bucket.label, ...metricValues(bucket)])],
+      rows: [
+        ['Ngày', ...metricHeaders],
+        ...summary.byDay.map((bucket) => [formatAnalyticsDayLabel(bucket.label), ...metricValues(bucket)]),
+      ],
     },
     {
       name: 'Theo phong ban',
@@ -689,6 +721,19 @@ function analyticsWorkbookSheets(
           bucket.departmentId ? departmentLabelFor(bucket.departmentId) : 'Không xác định',
           analyticsActorTotal(bucket),
           ...metricValues(bucket),
+        ]),
+      ],
+    },
+    {
+      name: 'Doi soat',
+      rows: [
+        ['Chỉ số', 'Analytics', 'Metadata', 'Độ lệch', 'Trạng thái'],
+        ...summary.reconciliation.checks.map((check) => [
+          check.label,
+          check.analyticsValue,
+          check.metadataValue,
+          check.delta,
+          check.status === 'STABLE' ? 'Ổn định' : 'Cần kiểm tra',
         ]),
       ],
     },
@@ -3150,6 +3195,67 @@ export function App() {
                     </section>
                   )}
 
+                  <section
+                    className={`analytics-security-panel ${
+                      analyticsSummary.reconciliation.status === 'NEEDS_REVIEW'
+                        ? 'analytics-security-panel--warning'
+                        : ''
+                    }`}
+                    aria-labelledby="analytics-reconciliation-heading"
+                  >
+                    <div className="analytics-security-heading">
+                      <div>
+                        <p className="section-kicker">Đối soát</p>
+                        <h3 id="analytics-reconciliation-heading">
+                          <ShieldCheck size={18} />
+                          Đối soát số liệu
+                        </h3>
+                      </div>
+                      <span
+                        className={`analytics-security-status ${
+                          analyticsSummary.reconciliation.status === 'NEEDS_REVIEW'
+                            ? 'analytics-security-status--warning'
+                            : ''
+                        }`}
+                      >
+                        {analyticsSummary.reconciliation.status === 'STABLE'
+                          ? 'Ổn định'
+                          : 'Cần kiểm tra'}
+                      </span>
+                    </div>
+                    <p className="document-view-context">
+                      So sánh số liệu analytics với metadata tài liệu theo bộ lọc hiện tại.
+                    </p>
+                    {analyticsSummary.reconciliation.checks.length === 0 ? (
+                      <p className="document-view-context">Chưa có dữ liệu đối soát.</p>
+                    ) : (
+                      <div
+                        className="analytics-table analytics-table--reconciliation"
+                        role="table"
+                        aria-label="Đối soát số liệu phân tích"
+                      >
+                        <div className="analytics-row analytics-row--header" role="row">
+                          <span role="columnheader">Chỉ số</span>
+                          <span role="columnheader">Analytics</span>
+                          <span role="columnheader">Metadata</span>
+                          <span role="columnheader">Độ lệch</span>
+                          <span role="columnheader">Trạng thái</span>
+                        </div>
+                        {analyticsSummary.reconciliation.checks.map((check) => (
+                          <div className="analytics-row" role="row" key={check.key}>
+                            <span role="cell">{check.label}</span>
+                            <span role="cell">{check.analyticsValue}</span>
+                            <span role="cell">{check.metadataValue}</span>
+                            <span role="cell">{check.delta}</span>
+                            <span role="cell">
+                              {check.status === 'STABLE' ? 'Ổn định' : 'Cần kiểm tra'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
                   <section className="analytics-storage-panel" aria-labelledby="analytics-storage-heading">
                     <div className="analytics-security-heading">
                       <div>
@@ -3297,7 +3403,7 @@ export function App() {
                         </div>
                         {analyticsSummary.byDay.map((bucket) => (
                           <div className="analytics-row" role="row" key={bucket.key}>
-                            <span role="cell">{bucket.label}</span>
+                            <span role="cell">{formatAnalyticsDayLabel(bucket.label)}</span>
                             <span role="cell">{bucket.uploadIntentCreated}</span>
                             <span role="cell">{bucket.ready}</span>
                             <span role="cell">{bucket.rejected}</span>

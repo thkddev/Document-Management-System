@@ -278,6 +278,23 @@ export interface AnalyticsStorageSummary {
   byFileType: AnalyticsStorageBucket[];
 }
 
+export type AnalyticsReconciliationStatus = 'STABLE' | 'NEEDS_REVIEW';
+
+export interface AnalyticsReconciliationCheck {
+  key: string;
+  label: string;
+  analyticsValue: number;
+  metadataValue: number;
+  delta: number;
+  status: AnalyticsReconciliationStatus;
+}
+
+export interface AnalyticsReconciliationSummary {
+  status: AnalyticsReconciliationStatus;
+  checkedAt: string;
+  checks: AnalyticsReconciliationCheck[];
+}
+
 export interface AnalyticsSummaryResponse {
   range: {
     days: number;
@@ -290,4 +307,5 @@ export interface AnalyticsSummaryResponse {
   byClassification: AnalyticsSummaryBucket[];
   byActor: AnalyticsActorBucket[];
   storage: AnalyticsStorageSummary;
+  reconciliation: AnalyticsReconciliationSummary;
 }

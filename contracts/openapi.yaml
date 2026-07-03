@@ -780,9 +780,41 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AnalyticsStorageBucket'
+    AnalyticsReconciliationCheck:
+      type: object
+      required: [key, label, analyticsValue, metadataValue, delta, status]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        analyticsValue:
+          type: integer
+        metadataValue:
+          type: integer
+        delta:
+          type: integer
+        status:
+          type: string
+          enum: [STABLE, NEEDS_REVIEW]
+    AnalyticsReconciliationSummary:
+      type: object
+      required: [status, checkedAt, checks]
+      properties:
+        status:
+          type: string
+          enum: [STABLE, NEEDS_REVIEW]
+        checkedAt:
+          type: string
+          format: date-time
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsReconciliationCheck'
     AnalyticsSummaryResponse:
       type: object
-      required: [range, totals, byDay, byDepartment, byClassification, byActor, storage]
+      required:
+        [range, totals, byDay, byDepartment, byClassification, byActor, storage, reconciliation]
       properties:
         range:
           type: object
@@ -818,6 +850,8 @@ components:
             $ref: '#/components/schemas/AnalyticsActorBucket'
         storage:
           $ref: '#/components/schemas/AnalyticsStorageSummary'
+        reconciliation:
+          $ref: '#/components/schemas/AnalyticsReconciliationSummary'
     DocumentSummary:
       type: object
       required:

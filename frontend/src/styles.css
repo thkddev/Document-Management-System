@@ -1581,6 +1581,10 @@ select:focus-visible {
     repeat(3, minmax(82px, 0.8fr));
 }
 
+.analytics-table--reconciliation .analytics-row {
+  grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(90px, 1fr));
+}
+
 .analytics-row--header {
   min-height: 34px;
   color: #778287;
@@ -2938,7 +2942,8 @@ select:focus-visible {
 
   .analytics-row,
   .analytics-table--compact .analytics-row,
-  .analytics-table--actor .analytics-row {
+  .analytics-table--actor .analytics-row,
+  .analytics-table--reconciliation .analytics-row {
     grid-template-columns: 1fr 1fr;
   }
 

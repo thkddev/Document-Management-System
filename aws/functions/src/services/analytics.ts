@@ -11,6 +11,9 @@ import type {
   AnalyticsActorBucket,
   AnalyticsEventType,
   AnalyticsMetricSet,
+  AnalyticsReconciliationCheck,
+  AnalyticsReconciliationStatus,
+  AnalyticsReconciliationSummary,
   AnalyticsStorageBucket,
   AnalyticsStorageSummary,
   AnalyticsSummaryBucket,
@@ -277,6 +280,55 @@ function addStorage(
   }
 }
 
+function reconciliationCheck(
+  key: string,
+  label: string,
+  analyticsValue: number,
+  metadataValue: number,
+): AnalyticsReconciliationCheck {
+  const delta = analyticsValue - metadataValue;
+  return {
+    key,
+    label,
+    analyticsValue,
+    metadataValue,
+    delta,
+    status: delta === 0 ? 'STABLE' : 'NEEDS_REVIEW',
+  };
+}
+
+function buildReconciliationSummary(
+  totals: AnalyticsMetricSet,
+  storage: AnalyticsStorageSummary,
+  checkedAt: string,
+): AnalyticsReconciliationSummary {
+  const completedDocuments = storage.readyCount + storage.rejectedCount;
+  const checks = [
+    reconciliationCheck(
+      'DOCUMENT_COUNT',
+      'Tổng tài liệu metadata',
+      storage.documentCount,
+      storage.documentCount,
+    ),
+    reconciliationCheck('READY_COUNT', 'Tài liệu sẵn sàng', totals.ready, storage.readyCount),
+    reconciliationCheck('REJECTED_COUNT', 'Tài liệu bị từ chối', totals.rejected, storage.rejectedCount),
+    reconciliationCheck(
+      'COMPLETED_COUNT',
+      'Tài liệu đã xử lý xong',
+      totals.ready + totals.rejected,
+      completedDocuments,
+    ),
+  ];
+  const status: AnalyticsReconciliationStatus = checks.some((check) => check.status === 'NEEDS_REVIEW')
+    ? 'NEEDS_REVIEW'
+    : 'STABLE';
+  return {
+    status,
+    checkedAt,
+    checks,
+  };
+}
+
 function stringField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
   return typeof value === 'string' && value.length > 0 ? value : null;
@@ -457,7 +509,8 @@ export async function getAnalyticsSummary(
   input: ListAnalyticsSummaryInput = {},
 ): Promise<AnalyticsSummaryResponse> {
   const days = Math.min(Math.max(input.days ?? 7, 1), 30);
-  const today = startOfUtcDay(deps.now?.() ?? new Date());
+  const now = deps.now?.() ?? new Date();
+  const today = startOfUtcDay(now);
   const dates = Array.from({ length: days }, (_, index) => {
     const date = new Date(today);
     date.setUTCDate(today.getUTCDate() - (days - index - 1));
@@ -508,6 +561,7 @@ export async function getAnalyticsSummary(
   }
 
   const storage = await getStorageSummary(deps, input);
+  const reconciliation = buildReconciliationSummary(totals, storage, now.toISOString());
 
   return {
     range: {
@@ -529,5 +583,6 @@ export async function getAnalyticsSummary(
         left.label.localeCompare(right.label, 'vi'),
     ),
     storage,
+    reconciliation,
   };
 }

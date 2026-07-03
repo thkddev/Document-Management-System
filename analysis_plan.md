@@ -692,6 +692,14 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Đưa dữ liệu người dùng vào CSV và Excel export.
 - [x] Bổ sung test backend/frontend cho metric theo người dùng.
 
+### P8.7 - Đối soát số liệu phân tích
+
+- [x] Chốt thiết kế đối soát gọn giữa analytics event và metadata tài liệu.
+- [x] Mở rộng `GET /analytics/summary` trả thêm `reconciliation`.
+- [x] Hiển thị khối `Đối soát số liệu` trên trang `Phân tích`.
+- [x] Đưa kết quả đối soát vào CSV và Excel export.
+- [x] Bổ sung test backend/frontend cho trạng thái khớp và lệch số liệu.
+
 ## 14. Phase 9 - Hardening và Release
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.

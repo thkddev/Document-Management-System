@@ -46,6 +46,23 @@ export interface AnalyticsStorageSummary {
   byFileType: AnalyticsStorageBucket[];
 }
 
+export type AnalyticsReconciliationStatus = 'STABLE' | 'NEEDS_REVIEW';
+
+export interface AnalyticsReconciliationCheck {
+  key: string;
+  label: string;
+  analyticsValue: number;
+  metadataValue: number;
+  delta: number;
+  status: AnalyticsReconciliationStatus;
+}
+
+export interface AnalyticsReconciliationSummary {
+  status: AnalyticsReconciliationStatus;
+  checkedAt: string;
+  checks: AnalyticsReconciliationCheck[];
+}
+
 export interface AnalyticsSummary {
   range: {
     days: number;
@@ -58,11 +75,13 @@ export interface AnalyticsSummary {
   byClassification: AnalyticsSummaryBucket[];
   byActor: AnalyticsActorBucket[];
   storage: AnalyticsStorageSummary;
+  reconciliation: AnalyticsReconciliationSummary;
 }
 
-type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'byActor' | 'storage'> & {
+type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'byActor' | 'storage' | 'reconciliation'> & {
   byActor?: AnalyticsActorBucket[];
   storage?: AnalyticsStorageSummary;
+  reconciliation?: AnalyticsReconciliationSummary;
 };
 
 export interface AnalyticsSummaryFilters {
@@ -83,6 +102,12 @@ const emptyStorageSummary: AnalyticsStorageSummary = {
   byFileType: [],
 };
 
+const emptyReconciliationSummary: AnalyticsReconciliationSummary = {
+  status: 'STABLE',
+  checkedAt: '',
+  checks: [],
+};
+
 export function getAnalyticsSummary(
   filters: AnalyticsSummaryFilters = {},
 ): Promise<AnalyticsSummary> {
@@ -94,6 +119,7 @@ export function getAnalyticsSummary(
       ...summary,
       byActor: summary.byActor ?? [],
       storage: summary.storage ?? emptyStorageSummary,
+      reconciliation: summary.reconciliation ?? emptyReconciliationSummary,
     }),
   );
 }

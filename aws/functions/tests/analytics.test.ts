@@ -204,6 +204,19 @@ describe('analytics service', () => {
       documentCount: 1,
       sizeBytes: 1024,
     });
+    expect(summary.reconciliation).toMatchObject({
+      status: 'STABLE',
+      checkedAt: '2026-07-02T10:00:00.000Z',
+    });
+    expect(summary.reconciliation.checks).toContainEqual(
+      expect.objectContaining({
+        key: 'COMPLETED_COUNT',
+        analyticsValue: 2,
+        metadataValue: 2,
+        delta: 0,
+        status: 'STABLE',
+      }),
+    );
 
     const filteredSummary = await getAnalyticsSummary(
       {
@@ -232,5 +245,68 @@ describe('analytics service', () => {
       readyCount: 1,
       rejectedCount: 0,
     });
+  });
+
+  it('cảnh báo khi số liệu analytics lệch metadata tài liệu', async () => {
+    const send = vi.fn(async (command) => {
+      if (command instanceof QueryCommand) {
+        return {
+          Items: [
+            marshall({
+              eventType: 'DOCUMENT_READY',
+              date: '2026-07-02',
+              actorId: 'upload-processor',
+              documentDepartmentId: 'TECH',
+              classification: 'INTERNAL',
+            }),
+          ],
+        };
+      }
+      if (command instanceof ScanCommand) {
+        return {
+          Items: [
+            marshall({
+              entityType: 'Document',
+              documentId: 'document-1',
+              originalFileName: 'bao-cao.pdf',
+              departmentId: 'TECH',
+              classification: 'INTERNAL',
+              sizeBytes: 1024,
+              status: 'READY',
+            }),
+            marshall({
+              entityType: 'Document',
+              documentId: 'document-2',
+              originalFileName: 'quy-trinh.pdf',
+              departmentId: 'TECH',
+              classification: 'INTERNAL',
+              sizeBytes: 2048,
+              status: 'READY',
+            }),
+          ],
+        };
+      }
+      return { Items: [] };
+    });
+
+    const summary = await getAnalyticsSummary(
+      {
+        dynamodb: { send } as unknown as Pick<DynamoDBClient, 'send'>,
+        tableName: 'dms-test',
+        now: () => new Date('2026-07-02T10:00:00.000Z'),
+      },
+      { days: 1 },
+    );
+
+    expect(summary.reconciliation.status).toBe('NEEDS_REVIEW');
+    expect(summary.reconciliation.checks).toContainEqual(
+      expect.objectContaining({
+        key: 'READY_COUNT',
+        analyticsValue: 1,
+        metadataValue: 2,
+        delta: -1,
+        status: 'NEEDS_REVIEW',
+      }),
+    );
   });
 });
