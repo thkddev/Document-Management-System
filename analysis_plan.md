@@ -615,8 +615,8 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 ### Metrics ưu tiên
 
-- [ ] Total storage và growth rate.
-- [ ] Storage theo phòng ban và file type.
+- [x] Total storage MVP.
+- [x] Storage theo phòng ban và file type MVP.
 - [x] Upload/download trend MVP.
 - [ ] Active users theo kỳ.
 - [ ] Zero-result rate và search success.
@@ -628,7 +628,7 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 - [x] Dashboard quản trị hệ thống MVP.
 - [ ] Dashboard phòng ban có row-level access.
-- [ ] Dashboard bảo mật.
+- [x] Dashboard bảo mật MVP gọn.
 - [ ] Báo cáo tổng hợp cho ban giám đốc.
 
 ### Quality gate
@@ -666,6 +666,23 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Tạo workbook `.xlsx` gồm bốn sheet: tổng quan, theo ngày, theo phòng ban và theo phân loại.
 - [x] Tránh dependency có cảnh báo high; dùng OOXML zip tối thiểu bằng `fflate`.
 - [x] Bổ sung test cấu trúc workbook và thao tác export trên UI.
+
+### P8.4 - Dashboard bảo mật gọn
+
+- [x] Thêm khối `Tín hiệu bảo mật` trong trang `Phân tích`.
+- [x] Tổng hợp các tín hiệu cần chú ý từ `rejected`, `shareRejected` và `shareRevoked`.
+- [x] Dùng bộ lọc phân tích hiện tại, không thêm API hoặc tài nguyên AWS mới.
+- [x] Hiển thị trạng thái bình thường/cảnh báo bằng tiếng Việt rõ ràng.
+- [x] Bổ sung test helper tính toán và UI hiển thị tín hiệu bảo mật.
+
+### P8.5 - Phân tích dung lượng lưu trữ
+
+- [x] Mở rộng `GET /analytics/summary` trả thêm `storage` từ metadata tài liệu trong DynamoDB.
+- [x] Tổng hợp tổng dung lượng, số tài liệu, dung lượng sẵn sàng và dung lượng bị từ chối.
+- [x] Gom nhóm dung lượng theo phòng ban, phân loại và loại file.
+- [x] Hiển thị khối `Dung lượng lưu trữ` trên trang `Phân tích`.
+- [x] Đưa dữ liệu dung lượng vào CSV và Excel export.
+- [x] Bổ sung test service analytics, contract frontend và UI/export.
 
 ## 14. Phase 9 - Hardening và Release
 
@@ -803,9 +820,9 @@ DMS MVP chỉ được xem là hoàn thành khi:
 
 ## 20. Cập nhật gần nhất
 
-| Ngày       | Thay đổi                              | Người cập nhật |
-| ---------- | ------------------------------------- | -------------- |
+| Ngày       | Thay đổi                                                                | Người cập nhật |
+| ---------- | ----------------------------------------------------------------------- | -------------- |
 | 2026-07-01 | Hoàn tất P7.11 backend filter và cursor pagination cho lịch sử quản trị | Codex          |
-| 2026-07-01 | Hoàn tất P7.10 lọc và phân trang lịch sử quản trị | Codex          |
-| 2026-07-01 | Hoàn tất P7.9 lịch sử quản trị người dùng | Codex          |
-| 2026-06-19 | Khởi tạo kế hoạch triển khai tổng thể | Codex          |
+| 2026-07-01 | Hoàn tất P7.10 lọc và phân trang lịch sử quản trị                       | Codex          |
+| 2026-07-01 | Hoàn tất P7.9 lịch sử quản trị người dùng                               | Codex          |
+| 2026-06-19 | Khởi tạo kế hoạch triển khai tổng thể                                   | Codex          |

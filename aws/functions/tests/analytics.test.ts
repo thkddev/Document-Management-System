@@ -1,4 +1,9 @@
-import { PutItemCommand, QueryCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  PutItemCommand,
+  QueryCommand,
+  ScanCommand,
+  type DynamoDBClient,
+} from '@aws-sdk/client-dynamodb';
 import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -111,6 +116,30 @@ describe('analytics service', () => {
           };
         }
       }
+      if (command instanceof ScanCommand) {
+        return {
+          Items: [
+            marshall({
+              entityType: 'Document',
+              documentId: 'document-1',
+              originalFileName: 'bao-cao.pdf',
+              departmentId: 'TECH',
+              classification: 'INTERNAL',
+              sizeBytes: 1024,
+              status: 'READY',
+            }),
+            marshall({
+              entityType: 'Document',
+              documentId: 'document-2',
+              originalFileName: 'bang-luong.xlsx',
+              departmentId: 'HR',
+              classification: 'CONFIDENTIAL',
+              sizeBytes: 2048,
+              status: 'REJECTED',
+            }),
+          ],
+        };
+      }
       return { Items: [] };
     });
 
@@ -140,6 +169,23 @@ describe('analytics service', () => {
       uploadIntentCreated: 1,
       ready: 1,
     });
+    expect(summary.storage).toMatchObject({
+      documentCount: 2,
+      sizeBytes: 3072,
+      readyCount: 1,
+      readySizeBytes: 1024,
+      rejectedCount: 1,
+      rejectedSizeBytes: 2048,
+    });
+    expect(summary.storage.byDepartment.find((bucket) => bucket.key === 'TECH')).toMatchObject({
+      documentCount: 1,
+      readyCount: 1,
+      sizeBytes: 1024,
+    });
+    expect(summary.storage.byFileType.find((bucket) => bucket.key === 'PDF')).toMatchObject({
+      documentCount: 1,
+      sizeBytes: 1024,
+    });
 
     const filteredSummary = await getAnalyticsSummary(
       {
@@ -158,5 +204,11 @@ describe('analytics service', () => {
     });
     expect(filteredSummary.byDepartment).toHaveLength(1);
     expect(filteredSummary.byClassification).toHaveLength(1);
+    expect(filteredSummary.storage).toMatchObject({
+      documentCount: 1,
+      sizeBytes: 1024,
+      readyCount: 1,
+      rejectedCount: 0,
+    });
   });
 });

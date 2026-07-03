@@ -181,6 +181,11 @@ export function formatSize(sizeBytes: number): string {
   return `${(sizeBytes / (1024 * 1024)).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB`;
 }
 
+function formatAnalyticsStorageSize(sizeBytes: number): string {
+  if (sizeBytes <= 0) return '0 KB';
+  return formatSize(sizeBytes);
+}
+
 function formatStorageGb(
   sizeBytes: number,
   options: { minimumFractionDigits?: number } = {},
@@ -316,6 +321,37 @@ function analyticsRows(
   ];
 }
 
+function analyticsStorageRows(
+  title: string,
+  rows: AnalyticsSummary['storage']['byDepartment'],
+  firstColumnLabel: string,
+  formatLabel: (bucket: AnalyticsSummary['storage']['byDepartment'][number]) => string,
+): string[] {
+  return [
+    title,
+    csvRow([
+      firstColumnLabel,
+      'Số tài liệu',
+      'Dung lượng',
+      'Tài liệu sẵn sàng',
+      'Dung lượng sẵn sàng',
+      'Bị từ chối',
+      'Dung lượng bị từ chối',
+    ]),
+    ...rows.map((bucket) =>
+      csvRow([
+        formatLabel(bucket),
+        bucket.documentCount,
+        bucket.sizeBytes,
+        bucket.readyCount,
+        bucket.readySizeBytes,
+        bucket.rejectedCount,
+        bucket.rejectedSizeBytes,
+      ]),
+    ),
+  ];
+}
+
 export function buildAnalyticsCsv(
   summary: AnalyticsSummary,
   filters: {
@@ -338,6 +374,13 @@ export function buildAnalyticsCsv(
     csvRow(['Chỉ số', 'Giá trị']),
     ...analyticsMetricColumns.map((column) => csvRow([column.label, summary.totals[column.key]])),
     '',
+    'Dung lượng lưu trữ',
+    csvRow(['Chỉ số', 'Giá trị']),
+    csvRow(['Tổng tài liệu', summary.storage.documentCount]),
+    csvRow(['Tổng dung lượng bytes', summary.storage.sizeBytes]),
+    csvRow(['Dung lượng sẵn sàng bytes', summary.storage.readySizeBytes]),
+    csvRow(['Dung lượng bị từ chối bytes', summary.storage.rejectedSizeBytes]),
+    '',
     ...analyticsRows('Xu hướng theo ngày', summary.byDay, 'Ngày', (bucket) => bucket.label),
     '',
     ...analyticsRows('Theo phòng ban', summary.byDepartment, 'Phòng ban', (bucket) =>
@@ -346,6 +389,18 @@ export function buildAnalyticsCsv(
     '',
     ...analyticsRows('Theo phân loại', summary.byClassification, 'Phân loại', (bucket) =>
       analyticsClassificationLabels[bucket.key] ?? bucket.label,
+    ),
+    '',
+    ...analyticsStorageRows('Dung lượng theo phòng ban', summary.storage.byDepartment, 'Phòng ban', (bucket) =>
+      departmentLabelFor(bucket.key),
+    ),
+    '',
+    ...analyticsStorageRows('Dung lượng theo phân loại', summary.storage.byClassification, 'Phân loại', (bucket) =>
+      analyticsClassificationLabels[bucket.key] ?? bucket.label,
+    ),
+    '',
+    ...analyticsStorageRows('Dung lượng theo loại file', summary.storage.byFileType, 'Loại file', (bucket) =>
+      bucket.label,
     ),
   ];
 
@@ -367,6 +422,12 @@ type WorkbookCell = string | number;
 interface AnalyticsWorkbookSheet {
   name: string;
   rows: WorkbookCell[][];
+}
+
+function ensureWorkbookTableRows(rows: WorkbookCell[][]): WorkbookCell[][] {
+  const header = rows[0] ?? ['Dữ liệu'];
+  if (rows.length > 1) return rows;
+  return [header, header.map((_, index) => (index === 0 ? 'Không có dữ liệu' : 0))];
 }
 
 function escapeXml(value: string | number): string {
@@ -538,6 +599,22 @@ function analyticsWorkbookSheets(
   const metricHeaders = analyticsMetricColumns.map((column) => column.label);
   const metricValues = (bucket: AnalyticsSummary['byDay'][number]) =>
     analyticsMetricColumns.map((column) => bucket[column.key]);
+  const storageHeaders = [
+    'Số tài liệu',
+    'Dung lượng bytes',
+    'Tài liệu sẵn sàng',
+    'Dung lượng sẵn sàng bytes',
+    'Bị từ chối',
+    'Dung lượng bị từ chối bytes',
+  ];
+  const storageValues = (bucket: AnalyticsSummary['storage']['byDepartment'][number]) => [
+    bucket.documentCount,
+    bucket.sizeBytes,
+    bucket.readyCount,
+    bucket.readySizeBytes,
+    bucket.rejectedCount,
+    bucket.rejectedSizeBytes,
+  ];
 
   return [
     {
@@ -551,6 +628,10 @@ function analyticsWorkbookSheets(
         ['Từ ngày', summary.range.from],
         ['Đến ngày', summary.range.to],
         ...analyticsMetricColumns.map((column) => [column.label, summary.totals[column.key]]),
+        ['Tổng tài liệu', summary.storage.documentCount],
+        ['Tổng dung lượng bytes', summary.storage.sizeBytes],
+        ['Dung lượng sẵn sàng bytes', summary.storage.readySizeBytes],
+        ['Dung lượng bị từ chối bytes', summary.storage.rejectedSizeBytes],
       ],
     },
     {
@@ -572,6 +653,33 @@ function analyticsWorkbookSheets(
           analyticsClassificationLabels[bucket.key] ?? bucket.label,
           ...metricValues(bucket),
         ]),
+      ],
+    },
+    {
+      name: 'Dung luong PB',
+      rows: [
+        ['Phòng ban', ...storageHeaders],
+        ...summary.storage.byDepartment.map((bucket) => [
+          departmentLabelFor(bucket.key),
+          ...storageValues(bucket),
+        ]),
+      ],
+    },
+    {
+      name: 'Dung luong phan loai',
+      rows: [
+        ['Phân loại', ...storageHeaders],
+        ...summary.storage.byClassification.map((bucket) => [
+          analyticsClassificationLabels[bucket.key] ?? bucket.label,
+          ...storageValues(bucket),
+        ]),
+      ],
+    },
+    {
+      name: 'Dung luong file',
+      rows: [
+        ['Loại file', ...storageHeaders],
+        ...summary.storage.byFileType.map((bucket) => [bucket.label, ...storageValues(bucket)]),
       ],
     },
   ];
@@ -596,9 +704,10 @@ export function buildAnalyticsWorkbookBytes(
   };
   sheets.forEach((sheet, index) => {
     const tableId = index + 1;
-    files[`xl/worksheets/sheet${tableId}.xml`] = strToU8(worksheetXml(sheet.rows, tableId));
+    const rows = ensureWorkbookTableRows(sheet.rows);
+    files[`xl/worksheets/sheet${tableId}.xml`] = strToU8(worksheetXml(rows, tableId));
     files[`xl/worksheets/_rels/sheet${tableId}.xml.rels`] = strToU8(worksheetRelsXml(tableId));
-    files[`xl/tables/table${tableId}.xml`] = strToU8(tableXml(sheet.rows, tableId));
+    files[`xl/tables/table${tableId}.xml`] = strToU8(tableXml(rows, tableId));
   });
   return zipSync(files);
 }
@@ -691,6 +800,23 @@ const analyticsMetricColumns: Array<{ key: keyof AnalyticsSummary['totals']; lab
   { key: 'shareRejected', label: 'Chia sẻ bị từ chối' },
   { key: 'shareRevoked', label: 'Chia sẻ đã thu hồi' },
 ];
+
+export function getAnalyticsSecuritySignals(summary: AnalyticsSummary): {
+  rejected: number;
+  shareRejected: number;
+  shareRevoked: number;
+  total: number;
+} {
+  const rejected = summary.totals.rejected;
+  const shareRejected = summary.totals.shareRejected;
+  const shareRevoked = summary.totals.shareRevoked;
+  return {
+    rejected,
+    shareRejected,
+    shareRevoked,
+    total: rejected + shareRejected + shareRevoked,
+  };
+}
 
 const defaultCreateAdminUserForm: CreateAdminUserForm = {
   email: '',
@@ -1187,6 +1313,9 @@ export function App() {
           : isDepartmentView
             ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
           : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
+  const analyticsSecuritySignals = analyticsSummary
+    ? getAnalyticsSecuritySignals(analyticsSummary)
+    : null;
   const viewDocumentSummaries = useMemo(
     () =>
       isSharedView
@@ -2932,6 +3061,132 @@ export function App() {
                       </strong>
                     </div>
                   </div>
+
+                  {analyticsSecuritySignals && (
+                    <section
+                      className={`analytics-security-panel ${
+                        analyticsSecuritySignals.total > 0 ? 'analytics-security-panel--warning' : ''
+                      }`}
+                      aria-labelledby="analytics-security-heading"
+                    >
+                      <div className="analytics-security-heading">
+                        <div>
+                          <p className="section-kicker">Bảo mật</p>
+                          <h3 id="analytics-security-heading">
+                            <ShieldCheck size={18} />
+                            Tín hiệu bảo mật
+                          </h3>
+                        </div>
+                        <span
+                          className={`analytics-security-status ${
+                            analyticsSecuritySignals.total > 0
+                              ? 'analytics-security-status--warning'
+                              : ''
+                          }`}
+                        >
+                          {analyticsSecuritySignals.total > 0
+                            ? 'Có tín hiệu cần kiểm tra'
+                            : 'Không có tín hiệu bất thường'}
+                        </span>
+                      </div>
+                      <p className="document-view-context">
+                        Tổng hợp các sự kiện bị từ chối hoặc thu hồi theo bộ lọc phân tích hiện tại.
+                      </p>
+                      <div className="analytics-security-grid">
+                        <div className="analytics-security-card analytics-security-card--total">
+                          <span>Tổng tín hiệu cần chú ý</span>
+                          <strong>{analyticsSecuritySignals.total}</strong>
+                        </div>
+                        <div className="analytics-security-card">
+                          <span>Tài liệu bị từ chối</span>
+                          <strong>{analyticsSecuritySignals.rejected}</strong>
+                        </div>
+                        <div className="analytics-security-card">
+                          <span>Chia sẻ bị từ chối</span>
+                          <strong>{analyticsSecuritySignals.shareRejected}</strong>
+                        </div>
+                        <div className="analytics-security-card">
+                          <span>Chia sẻ đã thu hồi</span>
+                          <strong>{analyticsSecuritySignals.shareRevoked}</strong>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
+                  <section className="analytics-storage-panel" aria-labelledby="analytics-storage-heading">
+                    <div className="analytics-security-heading">
+                      <div>
+                        <p className="section-kicker">Dung lượng</p>
+                        <h3 id="analytics-storage-heading">
+                          <Archive size={18} />
+                          Dung lượng lưu trữ
+                        </h3>
+                      </div>
+                      <span className="analytics-security-status">
+                        {analyticsSummary.storage.documentCount} tài liệu
+                      </span>
+                    </div>
+                    <div className="analytics-storage-grid">
+                      <div className="analytics-storage-card analytics-storage-card--total">
+                        <span>Tổng dung lượng</span>
+                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.sizeBytes)}</strong>
+                        <small>{analyticsSummary.storage.documentCount} tài liệu</small>
+                      </div>
+                      <div className="analytics-storage-card">
+                        <span>Sẵn sàng</span>
+                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.readySizeBytes)}</strong>
+                        <small>{analyticsSummary.storage.readyCount} tài liệu</small>
+                      </div>
+                      <div className="analytics-storage-card">
+                        <span>Bị từ chối</span>
+                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.rejectedSizeBytes)}</strong>
+                        <small>{analyticsSummary.storage.rejectedCount} tài liệu</small>
+                      </div>
+                      <div className="analytics-storage-card">
+                        <span>Loại file lớn nhất</span>
+                        <strong>{analyticsSummary.storage.byFileType[0]?.label ?? 'Chưa có'}</strong>
+                        <small>
+                          {analyticsSummary.storage.byFileType[0]
+                            ? formatAnalyticsStorageSize(analyticsSummary.storage.byFileType[0].sizeBytes)
+                            : '0 KB'}
+                        </small>
+                      </div>
+                    </div>
+                    <div className="analytics-storage-tables">
+                      <div>
+                        <h4>Theo phòng ban</h4>
+                        {analyticsSummary.storage.byDepartment.length === 0 ? (
+                          <p className="document-view-context">Chưa có dữ liệu dung lượng phòng ban.</p>
+                        ) : (
+                          <div className="analytics-storage-list">
+                            {analyticsSummary.storage.byDepartment.map((bucket) => (
+                              <div className="analytics-storage-list-row" key={bucket.key}>
+                                <span>{departmentLabelFor(bucket.key)}</span>
+                                <strong>{formatAnalyticsStorageSize(bucket.sizeBytes)}</strong>
+                                <small>{bucket.documentCount} tài liệu</small>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <h4>Theo phân loại</h4>
+                        {analyticsSummary.storage.byClassification.length === 0 ? (
+                          <p className="document-view-context">Chưa có dữ liệu dung lượng phân loại.</p>
+                        ) : (
+                          <div className="analytics-storage-list">
+                            {analyticsSummary.storage.byClassification.map((bucket) => (
+                              <div className="analytics-storage-list-row" key={bucket.key}>
+                                <span>{analyticsClassificationLabels[bucket.key] ?? bucket.label}</span>
+                                <strong>{formatAnalyticsStorageSize(bucket.sizeBytes)}</strong>
+                                <small>{bucket.documentCount} tài liệu</small>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </section>
 
                   <div className="analytics-tables">
                     <section aria-labelledby="analytics-by-day-heading">

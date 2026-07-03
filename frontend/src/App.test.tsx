@@ -2,7 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { strFromU8, unzipSync } from 'fflate';
-import { App, buildAnalyticsCsv, buildAnalyticsWorkbookBytes } from './App';
+import {
+  App,
+  buildAnalyticsCsv,
+  buildAnalyticsWorkbookBytes,
+  getAnalyticsSecuritySignals,
+} from './App';
 
 const mocks = vi.hoisted(() => ({
   createAdminUser: vi.fn(),
@@ -283,6 +288,50 @@ const analyticsSummary = {
       shareRevoked: 0,
     },
   ],
+  storage: {
+    documentCount: 3,
+    sizeBytes: 3_670_016,
+    readyCount: 2,
+    readySizeBytes: 2_621_440,
+    rejectedCount: 1,
+    rejectedSizeBytes: 1_048_576,
+    byDepartment: [
+      {
+        key: 'TECH',
+        label: 'TECH',
+        documentCount: 3,
+        sizeBytes: 3_670_016,
+        readyCount: 2,
+        readySizeBytes: 2_621_440,
+        rejectedCount: 1,
+        rejectedSizeBytes: 1_048_576,
+      },
+    ],
+    byClassification: [
+      {
+        key: 'INTERNAL',
+        label: 'INTERNAL',
+        documentCount: 3,
+        sizeBytes: 3_670_016,
+        readyCount: 2,
+        readySizeBytes: 2_621_440,
+        rejectedCount: 1,
+        rejectedSizeBytes: 1_048_576,
+      },
+    ],
+    byFileType: [
+      {
+        key: 'PDF',
+        label: 'PDF',
+        documentCount: 3,
+        sizeBytes: 3_670_016,
+        readyCount: 2,
+        readySizeBytes: 2_621_440,
+        rejectedCount: 1,
+        rejectedSizeBytes: 1_048_576,
+      },
+    ],
+  },
 };
 
 describe('buildAnalyticsCsv', () => {
@@ -302,6 +351,9 @@ describe('buildAnalyticsCsv', () => {
     expect(csv).toContain('Theo phòng ban');
     expect(csv).toContain('Theo phân loại');
     expect(csv).toContain('Yêu cầu upload,3');
+    expect(csv).toContain('Dung lượng lưu trữ');
+    expect(csv).toContain('Tổng dung lượng bytes,3670016');
+    expect(csv).toContain('Dung lượng theo loại file');
   });
 
   it('xuất workbook Excel có đủ các sheet phân tích', () => {
@@ -327,9 +379,95 @@ describe('buildAnalyticsCsv', () => {
     expect(workbookXml).toContain('Theo ngay');
     expect(workbookXml).toContain('Theo phong ban');
     expect(workbookXml).toContain('Theo phan loai');
+    expect(workbookXml).toContain('Dung luong PB');
+    expect(workbookXml).toContain('Dung luong phan loai');
+    expect(workbookXml).toContain('Dung luong file');
     expect(strFromU8(firstSheetFile)).toContain('<tableParts count="1">');
     expect(strFromU8(firstTableFile)).toContain('TableStyleMedium2');
     expect(strFromU8(firstSheetFile)).toContain('Yêu cầu upload');
+    expect(strFromU8(firstSheetFile)).toContain('Tổng dung lượng bytes');
+  });
+
+  it('xuất workbook Excel hợp lệ khi bảng dung lượng không có dữ liệu', () => {
+    const bytes = buildAnalyticsWorkbookBytes(
+      {
+        ...analyticsSummary,
+        storage: {
+          documentCount: 0,
+          sizeBytes: 0,
+          readyCount: 0,
+          readySizeBytes: 0,
+          rejectedCount: 0,
+          rejectedSizeBytes: 0,
+          byDepartment: [],
+          byClassification: [],
+          byFileType: [],
+        },
+      },
+      {
+        daysLabel: '7 ngày gần nhất',
+        departmentLabel: 'Tất cả phòng ban',
+        classificationLabel: 'Tất cả phân loại',
+        exportedAt: '03/07/2026 10:00:00',
+      },
+    );
+
+    const files = unzipSync(bytes);
+    const emptyDepartmentSheet = files['xl/worksheets/sheet5.xml'];
+    const emptyDepartmentTable = files['xl/tables/table5.xml'];
+    const emptyClassificationTable = files['xl/tables/table6.xml'];
+    const emptyFileTypeTable = files['xl/tables/table7.xml'];
+    expect(emptyDepartmentSheet).toBeDefined();
+    expect(emptyDepartmentTable).toBeDefined();
+    expect(emptyClassificationTable).toBeDefined();
+    expect(emptyFileTypeTable).toBeDefined();
+    if (
+      !emptyDepartmentSheet ||
+      !emptyDepartmentTable ||
+      !emptyClassificationTable ||
+      !emptyFileTypeTable
+    ) {
+      throw new Error('Workbook không hợp lệ');
+    }
+    expect(strFromU8(emptyDepartmentSheet)).toContain('Không có dữ liệu');
+    expect(strFromU8(emptyDepartmentTable)).toContain('ref="A1:G2"');
+    expect(strFromU8(emptyClassificationTable)).toContain('ref="A1:G2"');
+    expect(strFromU8(emptyFileTypeTable)).toContain('ref="A1:G2"');
+  });
+});
+
+describe('getAnalyticsSecuritySignals', () => {
+  it('tổng hợp các tín hiệu bảo mật cần chú ý', () => {
+    expect(
+      getAnalyticsSecuritySignals({
+        ...analyticsSummary,
+        totals: {
+          ...analyticsSummary.totals,
+          rejected: 2,
+          shareRejected: 3,
+          shareRevoked: 4,
+        },
+      }),
+    ).toEqual({
+      rejected: 2,
+      shareRejected: 3,
+      shareRevoked: 4,
+      total: 9,
+    });
+  });
+
+  it('trả về 0 khi không có tín hiệu bất thường', () => {
+    expect(
+      getAnalyticsSecuritySignals({
+        ...analyticsSummary,
+        totals: {
+          ...analyticsSummary.totals,
+          rejected: 0,
+          shareRejected: 0,
+          shareRevoked: 0,
+        },
+      }).total,
+    ).toBe(0);
   });
 });
 
@@ -398,8 +536,14 @@ describe('App', () => {
     });
     mocks.listDocuments.mockResolvedValue([readyDocument]);
     mocks.listPendingShareRequests.mockResolvedValue([]);
-    mocks.approveShareRequest.mockResolvedValue({ shareRequestId: 'share-request-1', status: 'APPROVED' });
-    mocks.rejectShareRequest.mockResolvedValue({ shareRequestId: 'share-request-1', status: 'REJECTED' });
+    mocks.approveShareRequest.mockResolvedValue({
+      shareRequestId: 'share-request-1',
+      status: 'APPROVED',
+    });
+    mocks.rejectShareRequest.mockResolvedValue({
+      shareRequestId: 'share-request-1',
+      status: 'REJECTED',
+    });
     mocks.createDepartmentShare.mockResolvedValue({
       mode: 'GRANTED',
       documentId: 'document-1',
@@ -486,14 +630,25 @@ describe('App', () => {
     const anchorClick = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
-    fireEvent.click(within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất CSV' }));
+    fireEvent.click(
+      within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất CSV' }),
+    );
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:analytics');
-    fireEvent.click(within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất Excel' }));
+    fireEvent.click(
+      within(analyticsPanel as HTMLElement).getByRole('button', { name: 'Xuất Excel' }),
+    );
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     anchorClick.mockRestore();
     expect(screen.getByText('Yêu cầu upload')).toBeInTheDocument();
-    expect(screen.getByText('Theo phòng ban')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Tín hiệu bảo mật/ })).toBeInTheDocument();
+    expect(screen.getByText('Có tín hiệu cần kiểm tra')).toBeInTheDocument();
+    expect(screen.getByText('Tổng tín hiệu cần chú ý').nextElementSibling).toHaveTextContent('1');
+    expect(screen.getByText('Chia sẻ đã thu hồi').nextElementSibling).toHaveTextContent('0');
+    expect(screen.getByRole('heading', { name: /Dung lượng lưu trữ/ })).toBeInTheDocument();
+    expect(screen.getByText('Tổng dung lượng').nextElementSibling).toHaveTextContent('3,5 MB');
+    expect(screen.getByText('Loại file lớn nhất').nextElementSibling).toHaveTextContent('PDF');
+    expect(screen.getAllByText('Theo phòng ban').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();
   });
@@ -530,22 +685,20 @@ describe('App', () => {
       roles: ['SYSTEM_ADMIN'],
       displayName: 'Duy Admin',
     };
-    mocks.listAdminUsers
-      .mockResolvedValueOnce(adminUsers)
-      .mockResolvedValueOnce([
-        ...adminUsers,
-        {
-          id: 'user-new',
-          name: 'Test Employee',
-          email: 'test123@gmail.com',
-          departmentId: 'TECH',
-          roles: ['EMPLOYEE'],
-          status: 'CONFIRMED',
-          enabled: true,
-          createdAt: '2026-06-30T04:36:48.000Z',
-          updatedAt: '2026-06-30T04:36:48.000Z',
-        },
-      ]);
+    mocks.listAdminUsers.mockResolvedValueOnce(adminUsers).mockResolvedValueOnce([
+      ...adminUsers,
+      {
+        id: 'user-new',
+        name: 'Test Employee',
+        email: 'test123@gmail.com',
+        departmentId: 'TECH',
+        roles: ['EMPLOYEE'],
+        status: 'CONFIRMED',
+        enabled: true,
+        createdAt: '2026-06-30T04:36:48.000Z',
+        updatedAt: '2026-06-30T04:36:48.000Z',
+      },
+    ]);
     renderApp();
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
@@ -591,19 +744,17 @@ describe('App', () => {
       roles: ['SYSTEM_ADMIN'],
       displayName: 'Duy Admin',
     };
-    mocks.listAdminUsers
-      .mockResolvedValueOnce(adminUsers)
-      .mockResolvedValueOnce([
-        adminUsers[0],
-        {
-          ...adminUsers[1],
-          departmentId: 'TECH',
-          roles: ['DEPARTMENT_ADMIN'],
-          updatedAt: '2026-06-30T05:36:48.000Z',
-        },
-        adminUsers[2],
-        adminUsers[3],
-      ]);
+    mocks.listAdminUsers.mockResolvedValueOnce(adminUsers).mockResolvedValueOnce([
+      adminUsers[0],
+      {
+        ...adminUsers[1],
+        departmentId: 'TECH',
+        roles: ['DEPARTMENT_ADMIN'],
+        updatedAt: '2026-06-30T05:36:48.000Z',
+      },
+      adminUsers[2],
+      adminUsers[3],
+    ]);
     renderApp();
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
@@ -823,16 +974,14 @@ describe('App', () => {
   });
 
   it('làm mới danh sách tài liệu thủ công', async () => {
-    mocks.listDocuments
-      .mockResolvedValueOnce([readyDocument])
-      .mockResolvedValueOnce([
-        {
-          ...readyDocument,
-          documentId: 'document-new',
-          title: 'Tài liệu vừa cập nhật',
-          updatedAt: '2026-06-29T07:30:00.000Z',
-        },
-      ]);
+    mocks.listDocuments.mockResolvedValueOnce([readyDocument]).mockResolvedValueOnce([
+      {
+        ...readyDocument,
+        documentId: 'document-new',
+        title: 'Tài liệu vừa cập nhật',
+        updatedAt: '2026-06-29T07:30:00.000Z',
+      },
+    ]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
@@ -845,7 +994,9 @@ describe('App', () => {
   });
 
   it('hiển thị lỗi khi làm mới danh sách tài liệu thất bại', async () => {
-    mocks.listDocuments.mockResolvedValueOnce([readyDocument]).mockRejectedValueOnce(new Error('fail'));
+    mocks.listDocuments
+      .mockResolvedValueOnce([readyDocument])
+      .mockRejectedValueOnce(new Error('fail'));
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
@@ -935,7 +1086,9 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Được chia sẻ/ }));
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Được chia sẻ với tôi' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Được chia sẻ với tôi' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Tài liệu được chia sẻ' })).toBeInTheDocument();
     expect(screen.getByText('Quy trình toàn công ty')).toBeInTheDocument();
     expect(screen.getByText('Tài liệu định dạng lỗi')).toBeInTheDocument();
@@ -991,7 +1144,9 @@ describe('App', () => {
 
     expect(screen.getByText('Chưa có hoạt động gần đây')).toBeInTheDocument();
     expect(
-      screen.getByText('Khi tài liệu được tải lên, kiểm tra hoặc cập nhật, chúng sẽ xuất hiện tại đây.'),
+      screen.getByText(
+        'Khi tài liệu được tải lên, kiểm tra hoặc cập nhật, chúng sẽ xuất hiện tại đây.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -1047,15 +1202,21 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Nhân sự' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Danh sách tài liệu phòng ban' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Nhân sự' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Danh sách tài liệu phòng ban' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Quy trình toàn công ty')).toBeInTheDocument();
     expect(screen.queryByText('Báo cáo tuần kỹ thuật')).not.toBeInTheDocument();
     expect(screen.queryByText('Tài liệu định dạng lỗi')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Kỹ thuật/ }));
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Kỹ thuật' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Kỹ thuật' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Báo cáo tuần kỹ thuật')).toBeInTheDocument();
     expect(screen.queryByText('Quy trình toàn công ty')).not.toBeInTheDocument();
   });
@@ -1586,7 +1747,9 @@ describe('App', () => {
   });
 
   it('phân trang tài liệu sang trang sau', async () => {
-    mocks.listDocuments.mockResolvedValue(Array.from({ length: 12 }, (_, index) => makeDocument(index + 1)));
+    mocks.listDocuments.mockResolvedValue(
+      Array.from({ length: 12 }, (_, index) => makeDocument(index + 1)),
+    );
     renderApp();
 
     expect(await screen.findByText('Tài liệu 12')).toBeInTheDocument();
@@ -1682,7 +1845,9 @@ describe('App', () => {
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
-    expect(screen.queryByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' }),
+    ).not.toBeInTheDocument();
     expect(mocks.listPendingShareRequests).not.toHaveBeenCalled();
   });
 
@@ -1695,7 +1860,9 @@ describe('App', () => {
 
     renderApp();
 
-    expect(await screen.findByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('2 yêu cầu đang chờ')).toBeInTheDocument();
     expect(screen.getByText('Bảng lương kỹ thuật')).toBeInTheDocument();
     expect(screen.getByText('Mã nguồn dự án')).toBeInTheDocument();
@@ -1730,7 +1897,9 @@ describe('App', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Duyệt' })[0]!);
 
-    await vi.waitFor(() => expect(mocks.approveShareRequest).toHaveBeenCalledWith('share-request-1'));
+    await vi.waitFor(() =>
+      expect(mocks.approveShareRequest).toHaveBeenCalledWith('share-request-1'),
+    );
     expect(await screen.findByText('Đã duyệt yêu cầu chia sẻ.')).toBeInTheDocument();
     expect(mocks.listDocuments.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
@@ -1751,9 +1920,12 @@ describe('App', () => {
     expect(screen.getByText('Vui lòng nhập lý do từ chối từ 3 ký tự trở lên.')).toBeInTheDocument();
     expect(mocks.rejectShareRequest).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByPlaceholderText('Nhập lý do để người yêu cầu biết cần điều chỉnh gì.'), {
-      target: { value: 'Tài liệu chứa dữ liệu nhạy cảm chưa đủ căn cứ chia sẻ.' },
-    });
+    fireEvent.change(
+      screen.getByPlaceholderText('Nhập lý do để người yêu cầu biết cần điều chỉnh gì.'),
+      {
+        target: { value: 'Tài liệu chứa dữ liệu nhạy cảm chưa đủ căn cứ chia sẻ.' },
+      },
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận từ chối' }));
 
     await vi.waitFor(() =>
@@ -1812,8 +1984,11 @@ describe('App', () => {
   });
 
   it('không xóa thông báo đã xem trong lúc danh sách tài liệu đang tải', async () => {
-    window.localStorage.setItem('dms:seen-notifications', JSON.stringify(['document-document-1-READY']));
-    let resolveDocuments: (items: typeof readyDocument[]) => void = () => undefined;
+    window.localStorage.setItem(
+      'dms:seen-notifications',
+      JSON.stringify(['document-document-1-READY']),
+    );
+    let resolveDocuments: (items: (typeof readyDocument)[]) => void = () => undefined;
     mocks.listDocuments.mockReturnValue(
       new Promise((resolve) => {
         resolveDocuments = resolve;
@@ -1927,10 +2102,10 @@ describe('App', () => {
       displayName: 'Duy Admin',
     };
     const firstPage = Array.from({ length: 10 }, (_, index) => ({
-        ...adminAuditEvents[0],
-        eventId: `event-page-${index + 1}`,
-        targetEmail: `audit-${String(index + 1).padStart(2, '0')}@example.com`,
-        occurredAt: `2026-07-01T05:${String(index).padStart(2, '0')}:00.000Z`,
+      ...adminAuditEvents[0],
+      eventId: `event-page-${index + 1}`,
+      targetEmail: `audit-${String(index + 1).padStart(2, '0')}@example.com`,
+      occurredAt: `2026-07-01T05:${String(index).padStart(2, '0')}:00.000Z`,
     }));
     const secondPage = Array.from({ length: 2 }, (_, index) => ({
       ...adminAuditEvents[0],

@@ -249,6 +249,29 @@ export interface AnalyticsSummaryBucket extends AnalyticsMetricSet {
   label: string;
 }
 
+export interface AnalyticsStorageBucket {
+  key: string;
+  label: string;
+  documentCount: number;
+  sizeBytes: number;
+  readyCount: number;
+  readySizeBytes: number;
+  rejectedCount: number;
+  rejectedSizeBytes: number;
+}
+
+export interface AnalyticsStorageSummary {
+  documentCount: number;
+  sizeBytes: number;
+  readyCount: number;
+  readySizeBytes: number;
+  rejectedCount: number;
+  rejectedSizeBytes: number;
+  byDepartment: AnalyticsStorageBucket[];
+  byClassification: AnalyticsStorageBucket[];
+  byFileType: AnalyticsStorageBucket[];
+}
+
 export interface AnalyticsSummaryResponse {
   range: {
     days: number;
@@ -259,4 +282,5 @@ export interface AnalyticsSummaryResponse {
   byDay: AnalyticsSummaryBucket[];
   byDepartment: AnalyticsSummaryBucket[];
   byClassification: AnalyticsSummaryBucket[];
+  storage: AnalyticsStorageSummary;
 }

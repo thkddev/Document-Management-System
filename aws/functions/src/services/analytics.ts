@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { PutItemCommand, QueryCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  PutItemCommand,
+  QueryCommand,
+  ScanCommand,
+  type AttributeValue,
+  type DynamoDBClient,
+} from '@aws-sdk/client-dynamodb';
 import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import type {
   AnalyticsEventType,
   AnalyticsMetricSet,
+  AnalyticsStorageBucket,
+  AnalyticsStorageSummary,
   AnalyticsSummaryBucket,
   AnalyticsSummaryResponse,
   AuditOutcome,
@@ -54,6 +62,15 @@ interface AnalyticsEventRecord extends WriteAnalyticsEventInput {
   eventId: string;
   occurredAt: string;
   date: string;
+}
+
+interface AnalyticsDocumentRecord {
+  documentId: string;
+  originalFileName: string;
+  departmentId: string;
+  classification: DocumentClassification;
+  sizeBytes: number;
+  status: DocumentStatus;
 }
 
 export interface ListAnalyticsSummaryInput {
@@ -179,6 +196,174 @@ function bucketFor(
   return bucket;
 }
 
+function emptyStorageSummary(): AnalyticsStorageSummary {
+  return {
+    documentCount: 0,
+    sizeBytes: 0,
+    readyCount: 0,
+    readySizeBytes: 0,
+    rejectedCount: 0,
+    rejectedSizeBytes: 0,
+    byDepartment: [],
+    byClassification: [],
+    byFileType: [],
+  };
+}
+
+function storageBucketFor(
+  map: Map<string, AnalyticsStorageBucket>,
+  key: string | undefined,
+  fallbackLabel: string,
+): AnalyticsStorageBucket {
+  const normalizedKey = key && key.length > 0 ? key : 'UNKNOWN';
+  const existing = map.get(normalizedKey);
+  if (existing) return existing;
+  const bucket: AnalyticsStorageBucket = {
+    key: normalizedKey,
+    label: normalizedKey === 'UNKNOWN' ? fallbackLabel : normalizedKey,
+    documentCount: 0,
+    sizeBytes: 0,
+    readyCount: 0,
+    readySizeBytes: 0,
+    rejectedCount: 0,
+    rejectedSizeBytes: 0,
+  };
+  map.set(normalizedKey, bucket);
+  return bucket;
+}
+
+function addStorage(
+  bucket: AnalyticsStorageBucket | AnalyticsStorageSummary,
+  document: AnalyticsDocumentRecord,
+): void {
+  bucket.documentCount += 1;
+  bucket.sizeBytes += document.sizeBytes;
+  if (document.status === 'READY') {
+    bucket.readyCount += 1;
+    bucket.readySizeBytes += document.sizeBytes;
+  }
+  if (document.status === 'REJECTED') {
+    bucket.rejectedCount += 1;
+    bucket.rejectedSizeBytes += document.sizeBytes;
+  }
+}
+
+function stringField(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function numberField(record: Record<string, unknown>, key: string): number | null {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function fileTypeFromName(fileName: string): string {
+  const extension = fileName.split('.').pop()?.trim().toUpperCase();
+  return extension && extension.length <= 12 ? extension : 'UNKNOWN';
+}
+
+function toAnalyticsDocument(raw: Record<string, unknown>): AnalyticsDocumentRecord | null {
+  if (raw.entityType !== 'Document') return null;
+  const documentId = stringField(raw, 'documentId');
+  const originalFileName = stringField(raw, 'originalFileName');
+  const departmentId = stringField(raw, 'departmentId');
+  const classification = stringField(raw, 'classification');
+  const status = stringField(raw, 'status');
+  const sizeBytes = numberField(raw, 'sizeBytes');
+  if (
+    !documentId ||
+    !originalFileName ||
+    !departmentId ||
+    !classification ||
+    !status ||
+    sizeBytes === null
+  ) {
+    return null;
+  }
+  return {
+    documentId,
+    originalFileName,
+    departmentId,
+    classification: classification as DocumentClassification,
+    status: status as DocumentStatus,
+    sizeBytes,
+  };
+}
+
+function matchesDocumentFilter(
+  document: AnalyticsDocumentRecord,
+  input: ListAnalyticsSummaryInput,
+): boolean {
+  if (input.departmentId && document.departmentId !== input.departmentId) return false;
+  if (input.classification && document.classification !== input.classification) return false;
+  return true;
+}
+
+async function getStorageSummary(
+  deps: AnalyticsDeps,
+  input: ListAnalyticsSummaryInput,
+): Promise<AnalyticsStorageSummary> {
+  const storage = emptyStorageSummary();
+  const departmentBuckets = new Map<string, AnalyticsStorageBucket>();
+  const classificationBuckets = new Map<string, AnalyticsStorageBucket>();
+  const fileTypeBuckets = new Map<string, AnalyticsStorageBucket>();
+  let exclusiveStartKey: Record<string, AttributeValue> | undefined;
+
+  do {
+    const response = await deps.dynamodb.send(
+      new ScanCommand({
+        TableName: deps.tableName,
+        FilterExpression: 'entityType = :documentType',
+        ExpressionAttributeValues: {
+          ':documentType': { S: 'Document' },
+        },
+        ProjectionExpression:
+          'entityType, documentId, originalFileName, departmentId, classification, sizeBytes, #status',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+        },
+        Limit: 100,
+        ExclusiveStartKey: exclusiveStartKey,
+      }),
+    );
+
+    for (const item of response.Items ?? []) {
+      const document = toAnalyticsDocument(unmarshall(item));
+      if (!document || !matchesDocumentFilter(document, input)) continue;
+      addStorage(storage, document);
+      addStorage(
+        storageBucketFor(departmentBuckets, document.departmentId, 'Không xác định'),
+        document,
+      );
+      addStorage(
+        storageBucketFor(classificationBuckets, document.classification, 'Không phân loại'),
+        document,
+      );
+      addStorage(
+        storageBucketFor(fileTypeBuckets, fileTypeFromName(document.originalFileName), 'Khác'),
+        document,
+      );
+    }
+
+    exclusiveStartKey = response.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+
+  return {
+    ...storage,
+    byDepartment: [...departmentBuckets.values()].sort((left, right) =>
+      left.label.localeCompare(right.label, 'vi'),
+    ),
+    byClassification: [...classificationBuckets.values()].sort((left, right) =>
+      left.label.localeCompare(right.label, 'vi'),
+    ),
+    byFileType: [...fileTypeBuckets.values()].sort(
+      (left, right) =>
+        right.sizeBytes - left.sizeBytes || left.label.localeCompare(right.label, 'vi'),
+    ),
+  };
+}
+
 function toAnalyticsEvent(raw: Record<string, unknown>): {
   eventType: AnalyticsEventType;
   date: string;
@@ -281,6 +466,8 @@ export async function getAnalyticsSummary(
     }
   }
 
+  const storage = await getStorageSummary(deps, input);
+
   return {
     range: {
       days,
@@ -295,5 +482,6 @@ export async function getAnalyticsSummary(
     byClassification: [...classificationBuckets.values()].sort((left, right) =>
       left.label.localeCompare(right.label, 'vi'),
     ),
+    storage,
   };
 }

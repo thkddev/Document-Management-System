@@ -686,9 +686,90 @@ components:
               type: string
             label:
               type: string
+    AnalyticsStorageBucket:
+      type: object
+      required:
+        [
+          key,
+          label,
+          documentCount,
+          sizeBytes,
+          readyCount,
+          readySizeBytes,
+          rejectedCount,
+          rejectedSizeBytes,
+        ]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        documentCount:
+          type: integer
+          minimum: 0
+        sizeBytes:
+          type: integer
+          minimum: 0
+        readyCount:
+          type: integer
+          minimum: 0
+        readySizeBytes:
+          type: integer
+          minimum: 0
+        rejectedCount:
+          type: integer
+          minimum: 0
+        rejectedSizeBytes:
+          type: integer
+          minimum: 0
+    AnalyticsStorageSummary:
+      type: object
+      required:
+        [
+          documentCount,
+          sizeBytes,
+          readyCount,
+          readySizeBytes,
+          rejectedCount,
+          rejectedSizeBytes,
+          byDepartment,
+          byClassification,
+          byFileType,
+        ]
+      properties:
+        documentCount:
+          type: integer
+          minimum: 0
+        sizeBytes:
+          type: integer
+          minimum: 0
+        readyCount:
+          type: integer
+          minimum: 0
+        readySizeBytes:
+          type: integer
+          minimum: 0
+        rejectedCount:
+          type: integer
+          minimum: 0
+        rejectedSizeBytes:
+          type: integer
+          minimum: 0
+        byDepartment:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsStorageBucket'
+        byClassification:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsStorageBucket'
+        byFileType:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsStorageBucket'
     AnalyticsSummaryResponse:
       type: object
-      required: [range, totals, byDay, byDepartment, byClassification]
+      required: [range, totals, byDay, byDepartment, byClassification, storage]
       properties:
         range:
           type: object
@@ -718,6 +799,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AnalyticsSummaryBucket'
+        storage:
+          $ref: '#/components/schemas/AnalyticsStorageSummary'
     DocumentSummary:
       type: object
       required:

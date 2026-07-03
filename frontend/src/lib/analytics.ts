@@ -17,6 +17,29 @@ export interface AnalyticsSummaryBucket extends AnalyticsMetricSet {
   label: string;
 }
 
+export interface AnalyticsStorageBucket {
+  key: string;
+  label: string;
+  documentCount: number;
+  sizeBytes: number;
+  readyCount: number;
+  readySizeBytes: number;
+  rejectedCount: number;
+  rejectedSizeBytes: number;
+}
+
+export interface AnalyticsStorageSummary {
+  documentCount: number;
+  sizeBytes: number;
+  readyCount: number;
+  readySizeBytes: number;
+  rejectedCount: number;
+  rejectedSizeBytes: number;
+  byDepartment: AnalyticsStorageBucket[];
+  byClassification: AnalyticsStorageBucket[];
+  byFileType: AnalyticsStorageBucket[];
+}
+
 export interface AnalyticsSummary {
   range: {
     days: number;
@@ -27,7 +50,12 @@ export interface AnalyticsSummary {
   byDay: AnalyticsSummaryBucket[];
   byDepartment: AnalyticsSummaryBucket[];
   byClassification: AnalyticsSummaryBucket[];
+  storage: AnalyticsStorageSummary;
 }
+
+type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'storage'> & {
+  storage?: AnalyticsStorageSummary;
+};
 
 export interface AnalyticsSummaryFilters {
   days?: number;
@@ -35,9 +63,28 @@ export interface AnalyticsSummaryFilters {
   classification?: string;
 }
 
-export function getAnalyticsSummary(filters: AnalyticsSummaryFilters = {}): Promise<AnalyticsSummary> {
+const emptyStorageSummary: AnalyticsStorageSummary = {
+  documentCount: 0,
+  sizeBytes: 0,
+  readyCount: 0,
+  readySizeBytes: 0,
+  rejectedCount: 0,
+  rejectedSizeBytes: 0,
+  byDepartment: [],
+  byClassification: [],
+  byFileType: [],
+};
+
+export function getAnalyticsSummary(
+  filters: AnalyticsSummaryFilters = {},
+): Promise<AnalyticsSummary> {
   const params = new URLSearchParams({ days: String(filters.days ?? 7) });
   if (filters.departmentId) params.set('departmentId', filters.departmentId);
   if (filters.classification) params.set('classification', filters.classification);
-  return apiFetch<AnalyticsSummary>(`/analytics/summary?${params.toString()}`);
+  return apiFetch<AnalyticsSummaryApiResponse>(`/analytics/summary?${params.toString()}`).then(
+    (summary) => ({
+      ...summary,
+      storage: summary.storage ?? emptyStorageSummary,
+    }),
+  );
 }

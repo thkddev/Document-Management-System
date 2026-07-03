@@ -18,4 +18,28 @@ describe('analytics client', () => {
       '/analytics/summary?days=14&departmentId=TECH&classification=INTERNAL',
     );
   });
+
+  it('bù storage rỗng khi backend cũ chưa trả dữ liệu dung lượng', async () => {
+    apiFetch.mockResolvedValue({
+      range: { days: 7, from: '2026-07-01', to: '2026-07-07' },
+      totals: {},
+      byDay: [],
+      byDepartment: [],
+      byClassification: [],
+    });
+
+    await expect(getAnalyticsSummary()).resolves.toMatchObject({
+      storage: {
+        documentCount: 0,
+        sizeBytes: 0,
+        readyCount: 0,
+        readySizeBytes: 0,
+        rejectedCount: 0,
+        rejectedSizeBytes: 0,
+        byDepartment: [],
+        byClassification: [],
+        byFileType: [],
+      },
+    });
+  });
 });
