@@ -2252,4 +2252,37 @@ describe('App', () => {
     expect(screen.getByText('audit-12@example.com')).toBeInTheDocument();
     expect(screen.queryByText('audit-01@example.com')).not.toBeInTheDocument();
   });
+
+  it('hiển thị phân tích giới hạn phòng ban cho Department Admin', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['DEPARTMENT_ADMIN'],
+      departmentId: 'HR',
+      displayName: 'Han HR',
+    };
+    renderApp();
+
+    expect(screen.queryByRole('button', { name: 'Quản trị' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Lịch sử quản trị' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Phân tích' }));
+
+    const analyticsPanel = screen
+      .getByRole('heading', { name: 'Số liệu phân tích' })
+      .closest('section');
+    expect(analyticsPanel).not.toBeNull();
+    await waitFor(() =>
+      expect(mocks.getAnalyticsSummary).toHaveBeenCalledWith({ days: 7, departmentId: 'HR' }),
+    );
+    expect(within(analyticsPanel as HTMLElement).getByLabelText('Phòng ban')).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết tải xuống' }));
+    await waitFor(() =>
+      expect(mocks.getAnalyticsEvents).toHaveBeenCalledWith({
+        days: 7,
+        departmentId: 'HR',
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        limit: 20,
+      }),
+    );
+  });
 });

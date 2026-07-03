@@ -194,6 +194,7 @@ paths:
   /analytics/summary:
     get:
       operationId: getAnalyticsSummary
+      description: System Admin xem toàn hệ thống. Department Admin chỉ xem dữ liệu phòng ban của mình.
       summary: Lấy số liệu phân tích hệ thống cho System Admin
       parameters:
         - name: days
@@ -234,6 +235,7 @@ paths:
   /analytics/events:
     get:
       operationId: listAnalyticsEvents
+      description: System Admin xem toàn hệ thống. Department Admin chỉ xem event phân tích trong phòng ban của mình.
       summary: Lấy danh sách event phân tích gần nhất cho System Admin
       parameters:
         - name: days

@@ -1239,6 +1239,7 @@ export function NavContent({
   storageUsedBytes = 0,
   storageQuotaBytes = 50 * 1024 ** 3,
   canManageSystem = false,
+  canViewAnalytics = false,
   onLogout,
 }: {
   onNavigate?: () => void;
@@ -1253,6 +1254,7 @@ export function NavContent({
   storageUsedBytes?: number;
   storageQuotaBytes?: number;
   canManageSystem?: boolean;
+  canViewAnalytics?: boolean;
   onLogout: () => void;
 }) {
   const initials = toInitials(displayName);
@@ -1297,10 +1299,11 @@ export function NavContent({
             </li>
           ))}
         </ul>
-        {canManageSystem && (
+        {(canManageSystem || canViewAnalytics) && (
           <>
             <p className="nav-eyebrow nav-eyebrow--admin">Hệ thống</p>
             <ul className="nav-list">
+              {canManageSystem && (
               <li>
                 <button
                   className={activeView === 'ADMIN' ? 'nav-link is-active' : 'nav-link'}
@@ -1313,6 +1316,8 @@ export function NavContent({
                   <span>Quản trị</span>
                 </button>
               </li>
+              )}
+              {canViewAnalytics && (
               <li>
                 <button
                   className={activeView === 'ANALYTICS' ? 'nav-link is-active' : 'nav-link'}
@@ -1325,6 +1330,8 @@ export function NavContent({
                   <span>Phân tích</span>
                 </button>
               </li>
+              )}
+              {canManageSystem && (
               <li>
                 <button
                   className={activeView === 'ADMIN_AUDIT' ? 'nav-link is-active' : 'nav-link'}
@@ -1337,6 +1344,7 @@ export function NavContent({
                   <span>Lịch sử quản trị</span>
                 </button>
               </li>
+              )}
             </ul>
           </>
         )}
@@ -1504,6 +1512,9 @@ export function App() {
   const departmentId = currentUser?.departmentId ?? '';
   const canPublishToAllEmployees = currentUser?.roles.includes('SYSTEM_ADMIN') ?? false;
   const canManageSystem = currentUser?.roles.includes('SYSTEM_ADMIN') ?? false;
+  const canViewAnalytics =
+    currentUser?.roles.some((role) => role === 'SYSTEM_ADMIN' || role === 'DEPARTMENT_ADMIN') ??
+    false;
   const canReviewShareRequests =
     currentUser?.roles.some((role) => role === 'DEPARTMENT_ADMIN' || role === 'SYSTEM_ADMIN') ??
     false;
@@ -1516,6 +1527,7 @@ export function App() {
   const isAdminView = activeView === 'ADMIN';
   const isAdminAuditView = activeView === 'ADMIN_AUDIT';
   const isAnalyticsView = activeView === 'ANALYTICS';
+  const effectiveAnalyticsDepartmentId = canManageSystem ? analyticsDepartmentId : departmentId;
   const selectedDepartmentLabel =
     departmentOptions.find((department) => department.id === selectedDepartmentId)?.label ??
     'phòng ban';
@@ -1574,14 +1586,14 @@ export function App() {
     const daysLabel =
       analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
       `${analyticsDays} ngày gần nhất`;
-    const departmentLabel = analyticsDepartmentId
-      ? departmentLabelFor(analyticsDepartmentId)
+    const departmentLabel = effectiveAnalyticsDepartmentId
+      ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
       ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
       : 'Tất cả phân loại';
     return `${daysLabel} · ${departmentLabel} · ${classificationLabel}`;
-  }, [analyticsClassification, analyticsDays, analyticsDepartmentId]);
+  }, [analyticsClassification, analyticsDays, effectiveAnalyticsDepartmentId]);
   const viewDocumentSummaries = useMemo(
     () =>
       isSharedView
@@ -1763,7 +1775,7 @@ export function App() {
   }, [adminAuditActionFilter, adminAuditOutcomeFilter, canManageSystem, debouncedAdminAuditQuery]);
 
   const refreshAnalyticsSummary = useCallback(async (): Promise<void> => {
-    if (!canManageSystem) {
+    if (!canViewAnalytics) {
       setAnalyticsSummary(null);
       setAnalyticsError('');
       return;
@@ -1776,7 +1788,7 @@ export function App() {
         departmentId?: string;
         classification?: string;
       } = { days: analyticsDays };
-      if (analyticsDepartmentId) filters.departmentId = analyticsDepartmentId;
+      if (effectiveAnalyticsDepartmentId) filters.departmentId = effectiveAnalyticsDepartmentId;
       if (analyticsClassification) filters.classification = analyticsClassification;
       const summary = await getAnalyticsSummary(filters);
       setAnalyticsSummary(summary);
@@ -1787,15 +1799,20 @@ export function App() {
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, canManageSystem]);
+  }, [
+    analyticsClassification,
+    analyticsDays,
+    canViewAnalytics,
+    effectiveAnalyticsDepartmentId,
+  ]);
 
   const exportAnalyticsSummary = useCallback((): void => {
     if (!analyticsSummary) return;
     const daysLabel =
       analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
       `${analyticsDays} ngày gần nhất`;
-    const departmentLabel = analyticsDepartmentId
-      ? departmentLabelFor(analyticsDepartmentId)
+    const departmentLabel = effectiveAnalyticsDepartmentId
+      ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
       ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
@@ -1807,15 +1824,15 @@ export function App() {
       exportedAt: new Date().toLocaleString('vi-VN'),
     });
     downloadCsvFile(`phan-tich-dms-${new Date().toISOString().slice(0, 10)}.csv`, csv);
-  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, analyticsSummary]);
+  }, [analyticsClassification, analyticsDays, effectiveAnalyticsDepartmentId, analyticsSummary]);
 
   const exportAnalyticsWorkbook = useCallback((): void => {
     if (!analyticsSummary) return;
     const daysLabel =
       analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
       `${analyticsDays} ngày gần nhất`;
-    const departmentLabel = analyticsDepartmentId
-      ? departmentLabelFor(analyticsDepartmentId)
+    const departmentLabel = effectiveAnalyticsDepartmentId
+      ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
       ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
@@ -1827,7 +1844,7 @@ export function App() {
       exportedAt: new Date().toLocaleString('vi-VN'),
     });
     downloadXlsxFile(`phan-tich-dms-${new Date().toISOString().slice(0, 10)}.xlsx`, workbook);
-  }, [analyticsClassification, analyticsDays, analyticsDepartmentId, analyticsSummary]);
+  }, [analyticsClassification, analyticsDays, effectiveAnalyticsDepartmentId, analyticsSummary]);
 
   const openAnalyticsMetricDrilldown = useCallback(
     (key: AnalyticsDrilldownMetricKey): void => {
@@ -2023,10 +2040,10 @@ export function App() {
   }, [canManageSystem, isAdminAuditView, refreshAdminAuditEvents]);
 
   useEffect(() => {
-    if (isAnalyticsView && canManageSystem) {
+    if (isAnalyticsView && canViewAnalytics) {
       void refreshAnalyticsSummary();
     }
-  }, [canManageSystem, isAnalyticsView, refreshAnalyticsSummary]);
+  }, [canViewAnalytics, isAnalyticsView, refreshAnalyticsSummary]);
 
   useEffect(() => {
     setAnalyticsDrilldown(null);
@@ -2043,7 +2060,7 @@ export function App() {
   }, [analyticsDrilldown]);
 
   useEffect(() => {
-    if (!analyticsDrilldown || !canManageSystem) {
+    if (!analyticsDrilldown || !canViewAnalytics) {
       analyticsEventsRequestSeqRef.current += 1;
       setAnalyticsEvents([]);
       setAnalyticsEventsError('');
@@ -2066,7 +2083,9 @@ export function App() {
       days: analyticsDays,
       limit: 20,
     };
-    const departmentId = analyticsDrilldown.departmentId ?? analyticsDepartmentId;
+    const departmentId = canManageSystem
+      ? analyticsDrilldown.departmentId ?? effectiveAnalyticsDepartmentId
+      : effectiveAnalyticsDepartmentId;
     const classification = analyticsDrilldown.classification ?? analyticsClassification;
     if (departmentId) filters.departmentId = departmentId;
     if (classification) filters.classification = classification;
@@ -2091,9 +2110,10 @@ export function App() {
   }, [
     analyticsClassification,
     analyticsDays,
-    analyticsDepartmentId,
     analyticsDrilldown,
     canManageSystem,
+    canViewAnalytics,
+    effectiveAnalyticsDepartmentId,
   ]);
 
   useEffect(() => {
@@ -2128,10 +2148,13 @@ export function App() {
   }, [canPublishToAllEmployees, uploadAccessScope]);
 
   useEffect(() => {
-    if (!canManageSystem && (activeView === 'ADMIN' || activeView === 'ADMIN_AUDIT' || activeView === 'ANALYTICS')) {
+    if (
+      (!canManageSystem && (activeView === 'ADMIN' || activeView === 'ADMIN_AUDIT')) ||
+      (!canViewAnalytics && activeView === 'ANALYTICS')
+    ) {
       setActiveView('OVERVIEW');
     }
-  }, [activeView, canManageSystem]);
+  }, [activeView, canManageSystem, canViewAnalytics]);
 
   useEffect(() => {
     if (activeView === 'RECENT_DOCUMENTS' && documentSort !== 'UPDATED_DESC') {
@@ -2627,6 +2650,7 @@ export function App() {
           storageUsedBytes={storageUsedBytes}
           storageQuotaBytes={storageQuotaBytes}
           canManageSystem={canManageSystem}
+          canViewAnalytics={canViewAnalytics}
           onLogout={logout}
         />
       </aside>
@@ -2658,6 +2682,7 @@ export function App() {
               storageUsedBytes={storageUsedBytes}
               storageQuotaBytes={storageQuotaBytes}
               canManageSystem={canManageSystem}
+              canViewAnalytics={canViewAnalytics}
               onLogout={() => {
                 logout();
                 setMobileNavOpen(false);
@@ -3257,7 +3282,7 @@ export function App() {
             </section>
           )}
 
-          {isAnalyticsView && canManageSystem && (
+          {isAnalyticsView && canViewAnalytics && (
             <section className="admin-panel analytics-panel" aria-labelledby="analytics-heading">
               <div className="admin-toolbar">
                 <div>
@@ -3327,7 +3352,8 @@ export function App() {
                 <label>
                   <span>Phòng ban</span>
                   <select
-                    value={analyticsDepartmentId}
+                    value={effectiveAnalyticsDepartmentId}
+                    disabled={!canManageSystem}
                     onChange={(event) => setAnalyticsDepartmentId(event.target.value)}
                   >
                     <option value="">Tất cả phòng ban</option>
@@ -3356,11 +3382,13 @@ export function App() {
                   className="quiet-button"
                   type="button"
                   disabled={
-                    analyticsDays === 7 && !analyticsDepartmentId && !analyticsClassification
+                    analyticsDays === 7 &&
+                    !analyticsClassification &&
+                    (canManageSystem ? !analyticsDepartmentId : true)
                   }
                   onClick={() => {
                     setAnalyticsDays(7);
-                    setAnalyticsDepartmentId('');
+                    if (canManageSystem) setAnalyticsDepartmentId('');
                     setAnalyticsClassification('');
                   }}
                 >

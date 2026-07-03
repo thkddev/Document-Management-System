@@ -716,6 +716,13 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Kết nối panel drill-down với API event detail.
 - [x] Bổ sung test service, handler, client và UI.
 
+### P8.10 - Phân quyền xem phân tích
+
+- [x] Chốt thiết kế phân quyền: System Admin xem toàn hệ thống, Department Admin chỉ xem phòng ban của mình, Nhân viên không thấy trang phân tích.
+- [x] Backend `GET /analytics/summary` và `GET /analytics/events` ép Department Admin về `departmentId` trong claim.
+- [x] Frontend ẩn trang phân tích với Nhân viên và khóa bộ lọc phòng ban cho Department Admin.
+- [x] Bổ sung test backend/frontend cho phân quyền phân tích.
+
 ## 14. Phase 9 - Hardening và Release
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.

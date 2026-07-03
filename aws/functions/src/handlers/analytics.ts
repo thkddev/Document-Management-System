@@ -64,7 +64,9 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
     });
   }
 
-  if (!principal.roles.includes('SYSTEM_ADMIN')) {
+  const canViewAnalytics =
+    principal.roles.includes('SYSTEM_ADMIN') || principal.roles.includes('DEPARTMENT_ADMIN');
+  if (!canViewAnalytics) {
     return errorResponse(403, {
       code: 'FORBIDDEN',
       message: 'Bạn không có quyền xem phân tích hệ thống.',
@@ -91,7 +93,10 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
   try {
     const query = event.queryStringParameters ?? {};
     const days = parseDays(query.days);
-    const departmentId = parseDepartmentId(query.departmentId);
+    const requestedDepartmentId = parseDepartmentId(query.departmentId);
+    const departmentId = principal.roles.includes('SYSTEM_ADMIN')
+      ? requestedDepartmentId
+      : principal.departmentId;
     const classification = parseClassification(query.classification);
     const eventType = parseEventType(query.eventType);
     const date = parseDate(query.date);
@@ -99,7 +104,7 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
 
     if (
       (query.days && days === undefined) ||
-      (query.departmentId && departmentId === undefined) ||
+      (query.departmentId && requestedDepartmentId === undefined) ||
       (query.classification && classification === undefined) ||
       (query.eventType && eventType === undefined) ||
       (query.date && date === undefined) ||

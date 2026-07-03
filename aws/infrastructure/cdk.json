@@ -1,5 +1,5 @@
 {
-  "app": "node --import tsx bin/dms.ts",
+  "app": "npm run build --workspace @dms/functions && node --import tsx bin/dms.ts",
   "context": {
     "@aws-cdk/aws-s3:serverAccessLogsUseBucketPolicy": true,
     "@aws-cdk/aws-cloudfront:defaultSecurityPolicyTLSv1.2_2021": true

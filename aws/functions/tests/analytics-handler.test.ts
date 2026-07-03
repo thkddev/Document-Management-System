@@ -67,6 +67,13 @@ const adminClaims = {
   'cognito:groups': 'SYSTEM_ADMIN',
 };
 
+const departmentAdminClaims = {
+  sub: 'department-admin-1',
+  email: 'lead.hr@example.com',
+  'custom:departmentId': 'HR',
+  'cognito:groups': 'DEPARTMENT_ADMIN',
+};
+
 describe('analytics handler', () => {
   beforeEach(() => {
     process.env.TABLE_NAME = 'dms-test';
@@ -160,5 +167,51 @@ describe('analytics handler', () => {
     expect(response?.statusCode).toBe(403);
     expect(getAnalyticsSummary).not.toHaveBeenCalled();
     expect(listAnalyticsEvents).not.toHaveBeenCalled();
+  });
+
+  it('ép Department Admin chỉ xem dữ liệu phòng ban của mình', async () => {
+    const response = await handler(
+      createEvent(departmentAdminClaims, {
+        days: '14',
+        departmentId: 'TECH',
+        classification: 'internal',
+      }),
+      {} as never,
+      () => undefined,
+    );
+
+    expect(response?.statusCode).toBe(200);
+    expect(getAnalyticsSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ tableName: 'dms-test' }),
+      { days: 14, departmentId: 'HR', classification: 'INTERNAL' },
+    );
+  });
+
+  it('ép Department Admin chỉ xem event chi tiết trong phòng ban của mình', async () => {
+    const response = await handler(
+      createEvent(
+        departmentAdminClaims,
+        {
+          days: '7',
+          eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+          departmentId: 'TECH',
+          limit: '20',
+        },
+        '/analytics/events',
+      ),
+      {} as never,
+      () => undefined,
+    );
+
+    expect(response?.statusCode).toBe(200);
+    expect(listAnalyticsEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ tableName: 'dms-test' }),
+      {
+        days: 7,
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        departmentId: 'HR',
+        limit: 20,
+      },
+    );
   });
 });
