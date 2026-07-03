@@ -4,7 +4,7 @@ const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 
 vi.mock('./api-client', () => ({ apiFetch }));
 
-const { getAnalyticsSummary } = await import('./analytics');
+const { getAnalyticsEvents, getAnalyticsSummary } = await import('./analytics');
 
 describe('analytics client', () => {
   beforeEach(() => apiFetch.mockReset());
@@ -47,5 +47,26 @@ describe('analytics client', () => {
         byFileType: [],
       },
     });
+  });
+
+  it('lấy event chi tiết theo bộ lọc drill-down', async () => {
+    apiFetch.mockResolvedValue({
+      range: { days: 7, from: '2026-07-01', to: '2026-07-07' },
+      items: [],
+    });
+
+    await getAnalyticsEvents({
+      days: 7,
+      eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+      departmentId: 'TECH',
+      classification: 'INTERNAL',
+      date: '2026-07-02',
+      actorEmail: 'thkd811@gmail.com',
+      limit: 20,
+    });
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/analytics/events?days=7&departmentId=TECH&classification=INTERNAL&eventType=DOCUMENT_DOWNLOAD_REQUESTED&date=2026-07-02&actorEmail=thkd811%40gmail.com&limit=20',
+    );
   });
 });

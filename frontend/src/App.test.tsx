@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   listAdminUsers: vi.fn(),
   runAdminUserAction: vi.fn(),
   updateAdminUser: vi.fn(),
+  getAnalyticsEvents: vi.fn(),
   getAnalyticsSummary: vi.fn(),
   listDocuments: vi.fn(),
   listPendingShareRequests: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('./lib/admin-users', () => ({
 }));
 
 vi.mock('./lib/analytics', () => ({
+  getAnalyticsEvents: mocks.getAnalyticsEvents,
   getAnalyticsSummary: mocks.getAnalyticsSummary,
 }));
 
@@ -546,6 +548,7 @@ describe('App', () => {
     mocks.runAdminUserAction.mockReset();
     mocks.createAdminUser.mockReset();
     mocks.updateAdminUser.mockReset();
+    mocks.getAnalyticsEvents.mockReset();
     mocks.getAnalyticsSummary.mockReset();
     mocks.listDocuments.mockReset();
     mocks.listPendingShareRequests.mockReset();
@@ -557,6 +560,24 @@ describe('App', () => {
     mocks.listAdminUsers.mockResolvedValue(adminUsers);
     mocks.listAdminAuditEvents.mockResolvedValue({ items: [adminAuditEvents[0]] });
     mocks.getAnalyticsSummary.mockResolvedValue(analyticsSummary);
+    mocks.getAnalyticsEvents.mockResolvedValue({
+      range: { days: 7, from: '2026-06-26', to: '2026-07-02' },
+      items: [
+        {
+          eventId: 'analytics-event-1',
+          eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+          occurredAt: '2026-07-02T08:00:00.000Z',
+          date: '2026-07-02',
+          outcome: 'SUCCESS',
+          actorId: 'user-1',
+          actorEmail: 'thkd811@gmail.com',
+          actorDepartmentId: 'TECH',
+          documentId: 'document-1',
+          documentDepartmentId: 'TECH',
+          classification: 'INTERNAL',
+        },
+      ],
+    });
     mocks.createAdminUser.mockResolvedValue({
       id: 'user-new',
       name: 'Test Employee',
@@ -713,6 +734,34 @@ describe('App', () => {
     expect(screen.getAllByText('thkd811@gmail.com').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Theo phòng ban').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết tải xuống' }));
+    expect(screen.getByRole('heading', { name: 'Tải xuống' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Chi tiết số liệu phân tích' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.getAnalyticsEvents).toHaveBeenCalledWith({
+        days: 14,
+        departmentId: 'TECH',
+        classification: 'INTERNAL',
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        limit: 20,
+      }),
+    );
+    expect(await screen.findByRole('table', { name: 'Event phân tích gần nhất' })).toBeInTheDocument();
+    expect(screen.getByText('Theo ngày')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    expect(screen.queryByRole('table', { name: 'Chi tiết số liệu phân tích' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '02/07/2026' }));
+    expect(screen.getByRole('heading', { name: 'Ngày 02/07/2026' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.getAnalyticsEvents).toHaveBeenLastCalledWith({
+        days: 14,
+        departmentId: 'TECH',
+        classification: 'INTERNAL',
+        date: '2026-07-02',
+        limit: 20,
+      }),
+    );
+    expect(screen.getByText('Tổng chia sẻ đã duyệt')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();
   });
 

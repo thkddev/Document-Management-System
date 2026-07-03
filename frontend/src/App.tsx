@@ -41,7 +41,13 @@ import {
   type AdminUserRole,
   type AdminUserSummary,
 } from './lib/admin-users';
-import { getAnalyticsSummary, type AnalyticsSummary } from './lib/analytics';
+import {
+  getAnalyticsEvents,
+  getAnalyticsSummary,
+  type AnalyticsEventDetail,
+  type AnalyticsEventType,
+  type AnalyticsSummary,
+} from './lib/analytics';
 import {
   createDepartmentShare,
   createDownloadIntent as requestDownloadIntent,
@@ -85,6 +91,7 @@ type AdminStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
 type AdminAuditActionFilter = 'ALL' | AdminAuditEvent['action'];
 type AdminAuditOutcomeFilter = 'ALL' | AdminAuditEvent['outcome'];
 type AnalyticsDaysFilter = 7 | 14 | 30;
+type AnalyticsDrilldownMetricKey = keyof AnalyticsSummary['totals'] | 'shareCompleted';
 type AdminRole = AdminUserRole;
 
 interface AppNotification {
@@ -117,6 +124,25 @@ interface DashboardActivity {
   time: string;
   action: string;
   target: string;
+}
+
+interface AnalyticsDrilldownRow {
+  label: string;
+  value: number | string;
+  note?: string;
+}
+
+interface AnalyticsDrilldownSelection {
+  id: string;
+  title: string;
+  context: string;
+  total: number | string;
+  rows: AnalyticsDrilldownRow[];
+  eventType?: AnalyticsEventType | undefined;
+  date?: string | undefined;
+  departmentId?: string | undefined;
+  classification?: DocumentClassification | undefined;
+  actorEmail?: string | undefined;
 }
 
 interface AdminUserRow {
@@ -365,6 +391,145 @@ function analyticsActorTotal(bucket: AnalyticsSummary['byActor'][number]): numbe
 
 function analyticsActorLabel(bucket: AnalyticsSummary['byActor'][number]): string {
   return bucket.email ?? bucket.label ?? bucket.actorId;
+}
+
+function analyticsMetricValue(
+  source: AnalyticsSummary['totals'] | AnalyticsSummary['byDay'][number],
+  key: AnalyticsDrilldownMetricKey,
+): number {
+  if (key === 'shareCompleted') {
+    return source.shareGranted + source.shareApproved;
+  }
+  return source[key];
+}
+
+function analyticsMetricLabel(key: AnalyticsDrilldownMetricKey): string {
+  if (key === 'shareCompleted') return 'Chia sẻ đã duyệt';
+  return analyticsMetricColumns.find((column) => column.key === key)?.label ?? key;
+}
+
+function analyticsEventTypeForMetric(
+  key: AnalyticsDrilldownMetricKey,
+): AnalyticsEventType | undefined {
+  const map: Partial<Record<AnalyticsDrilldownMetricKey, AnalyticsEventType>> = {
+    uploadIntentCreated: 'DOCUMENT_UPLOAD_INTENT_CREATED',
+    ready: 'DOCUMENT_READY',
+    rejected: 'DOCUMENT_REJECTED',
+    downloadRequested: 'DOCUMENT_DOWNLOAD_REQUESTED',
+    shareRequested: 'DOCUMENT_SHARE_REQUESTED',
+    shareGranted: 'DOCUMENT_SHARE_GRANTED',
+    shareApproved: 'DOCUMENT_SHARE_APPROVED',
+    shareRejected: 'DOCUMENT_SHARE_REJECTED',
+    shareRevoked: 'DOCUMENT_SHARE_REVOKED',
+  };
+  return map[key];
+}
+
+function analyticsEventTypeLabel(eventType: AnalyticsEventType): string {
+  const labels: Record<AnalyticsEventType, string> = {
+    DOCUMENT_UPLOAD_INTENT_CREATED: 'Yêu cầu upload',
+    DOCUMENT_READY: 'Tài liệu sẵn sàng',
+    DOCUMENT_REJECTED: 'Bị từ chối',
+    DOCUMENT_DOWNLOAD_REQUESTED: 'Tải xuống',
+    DOCUMENT_SHARE_REQUESTED: 'Yêu cầu chia sẻ',
+    DOCUMENT_SHARE_GRANTED: 'Chia sẻ trực tiếp',
+    DOCUMENT_SHARE_APPROVED: 'Chia sẻ đã duyệt',
+    DOCUMENT_SHARE_REJECTED: 'Chia sẻ bị từ chối',
+    DOCUMENT_SHARE_REVOKED: 'Chia sẻ đã thu hồi',
+  };
+  return labels[eventType];
+}
+
+function analyticsOutcomeLabel(outcome: AnalyticsEventDetail['outcome']): string {
+  if (outcome === 'SUCCESS') return 'Thành công';
+  if (outcome === 'REJECTED') return 'Bị từ chối';
+  return 'Thất bại';
+}
+
+function analyticsBucketMetricRows(bucket: AnalyticsSummary['byDay'][number]): AnalyticsDrilldownRow[] {
+  return [
+    ...analyticsMetricColumns.map((column) => ({
+      label: column.label,
+      value: bucket[column.key],
+    })),
+    {
+      label: 'Tổng chia sẻ đã duyệt',
+      value: analyticsMetricValue(bucket, 'shareCompleted'),
+      note: 'Gồm chia sẻ trực tiếp và chia sẻ được duyệt',
+    },
+  ];
+}
+
+function analyticsMetricDrilldown(
+  summary: AnalyticsSummary,
+  key: AnalyticsDrilldownMetricKey,
+  context: string,
+): AnalyticsDrilldownSelection {
+  const label = analyticsMetricLabel(key);
+  return {
+    id: `metric-${key}`,
+    title: label,
+    context,
+    total: analyticsMetricValue(summary.totals, key),
+    eventType: analyticsEventTypeForMetric(key),
+    rows: [
+      ...summary.byDay.map((bucket) => ({
+        label: formatAnalyticsDayLabel(bucket.label),
+        value: analyticsMetricValue(bucket, key),
+        note: 'Theo ngày',
+      })),
+      ...summary.byDepartment.map((bucket) => ({
+        label: departmentLabelFor(bucket.key),
+        value: analyticsMetricValue(bucket, key),
+        note: 'Theo phòng ban',
+      })),
+      ...summary.byClassification.map((bucket) => ({
+        label: analyticsClassificationLabels[bucket.key] ?? bucket.label,
+        value: analyticsMetricValue(bucket, key),
+        note: 'Theo phân loại',
+      })),
+    ],
+  };
+}
+
+function analyticsBucketDrilldown(
+  id: string,
+  title: string,
+  context: string,
+  bucket: AnalyticsSummary['byDay'][number],
+): AnalyticsDrilldownSelection {
+  return {
+    id,
+    title,
+    context,
+    total: analyticsMetricColumns.reduce(
+      (total, column) => total + bucket[column.key],
+      analyticsMetricValue(bucket, 'shareCompleted'),
+    ),
+    rows: analyticsBucketMetricRows(bucket),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(bucket.key) ? bucket.key : undefined,
+    departmentId: departmentOptions.some((department) => department.id === bucket.key)
+      ? bucket.key
+      : undefined,
+    classification:
+      bucket.key === 'PUBLIC' ||
+      bucket.key === 'INTERNAL' ||
+      bucket.key === 'CONFIDENTIAL' ||
+      bucket.key === 'RESTRICTED'
+        ? bucket.key
+        : undefined,
+  };
+}
+
+function analyticsActorDrilldown(bucket: AnalyticsSummary['byActor'][number]): AnalyticsDrilldownSelection {
+  return {
+    id: `actor-${bucket.key}`,
+    title: analyticsActorLabel(bucket),
+    context: bucket.departmentId ? departmentLabelFor(bucket.departmentId) : 'Không xác định phòng ban',
+    total: analyticsActorTotal(bucket),
+    rows: analyticsBucketMetricRows(bucket),
+    actorEmail: bucket.email,
+  };
 }
 
 function analyticsActorRows(title: string, rows: AnalyticsSummary['byActor']): string[] {
@@ -1283,6 +1448,11 @@ export function App() {
   const [analyticsDays, setAnalyticsDays] = useState<AnalyticsDaysFilter>(7);
   const [analyticsDepartmentId, setAnalyticsDepartmentId] = useState('');
   const [analyticsClassification, setAnalyticsClassification] = useState('');
+  const [analyticsDrilldown, setAnalyticsDrilldown] =
+    useState<AnalyticsDrilldownSelection | null>(null);
+  const [analyticsEvents, setAnalyticsEvents] = useState<AnalyticsEventDetail[]>([]);
+  const [analyticsEventsLoading, setAnalyticsEventsLoading] = useState(false);
+  const [analyticsEventsError, setAnalyticsEventsError] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -1323,9 +1493,11 @@ export function App() {
   const [inlineShareMessage, setInlineShareMessage] = useState('');
   const [inlineShareError, setInlineShareError] = useState('');
   const shareReviewPanelRef = useRef<HTMLElement | null>(null);
+  const analyticsDrilldownPanelRef = useRef<HTMLElement | null>(null);
   const documentMenuRef = useRef<HTMLDivElement | null>(null);
   const shareDepartmentSelectRef = useRef<HTMLSelectElement | null>(null);
   const adminAuditRequestSeqRef = useRef(0);
+  const analyticsEventsRequestSeqRef = useRef(0);
 
   // currentUser luôn có giá trị khi App được render (ProtectedRoute đảm bảo điều này)
   const displayName = currentUser?.displayName ?? '';
@@ -1398,6 +1570,18 @@ export function App() {
   const analyticsSecuritySignals = analyticsSummary
     ? getAnalyticsSecuritySignals(analyticsSummary)
     : null;
+  const analyticsFilterContext = useMemo(() => {
+    const daysLabel =
+      analyticsDayOptions.find((option) => option.value === analyticsDays)?.label ??
+      `${analyticsDays} ngày gần nhất`;
+    const departmentLabel = analyticsDepartmentId
+      ? departmentLabelFor(analyticsDepartmentId)
+      : 'Tất cả phòng ban';
+    const classificationLabel = analyticsClassification
+      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      : 'Tất cả phân loại';
+    return `${daysLabel} · ${departmentLabel} · ${classificationLabel}`;
+  }, [analyticsClassification, analyticsDays, analyticsDepartmentId]);
   const viewDocumentSummaries = useMemo(
     () =>
       isSharedView
@@ -1645,6 +1829,21 @@ export function App() {
     downloadXlsxFile(`phan-tich-dms-${new Date().toISOString().slice(0, 10)}.xlsx`, workbook);
   }, [analyticsClassification, analyticsDays, analyticsDepartmentId, analyticsSummary]);
 
+  const openAnalyticsMetricDrilldown = useCallback(
+    (key: AnalyticsDrilldownMetricKey): void => {
+      if (!analyticsSummary) return;
+      setAnalyticsDrilldown(analyticsMetricDrilldown(analyticsSummary, key, analyticsFilterContext));
+    },
+    [analyticsFilterContext, analyticsSummary],
+  );
+
+  const openAnalyticsBucketDrilldown = useCallback(
+    (selection: AnalyticsDrilldownSelection): void => {
+      setAnalyticsDrilldown(selection);
+    },
+    [],
+  );
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedAdminAuditQuery(adminAuditQuery);
@@ -1828,6 +2027,74 @@ export function App() {
       void refreshAnalyticsSummary();
     }
   }, [canManageSystem, isAnalyticsView, refreshAnalyticsSummary]);
+
+  useEffect(() => {
+    setAnalyticsDrilldown(null);
+  }, [analyticsClassification, analyticsDays, analyticsDepartmentId]);
+
+  useEffect(() => {
+    if (!analyticsDrilldown) return;
+    window.requestAnimationFrame(() => {
+      analyticsDrilldownPanelRef.current?.scrollIntoView?.({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  }, [analyticsDrilldown]);
+
+  useEffect(() => {
+    if (!analyticsDrilldown || !canManageSystem) {
+      analyticsEventsRequestSeqRef.current += 1;
+      setAnalyticsEvents([]);
+      setAnalyticsEventsError('');
+      setAnalyticsEventsLoading(false);
+      return;
+    }
+
+    const requestSeq = ++analyticsEventsRequestSeqRef.current;
+    setAnalyticsEventsLoading(true);
+    setAnalyticsEventsError('');
+    const filters: {
+      days: AnalyticsDaysFilter;
+      departmentId?: string;
+      classification?: string;
+      eventType?: AnalyticsEventType;
+      date?: string;
+      actorEmail?: string;
+      limit: number;
+    } = {
+      days: analyticsDays,
+      limit: 20,
+    };
+    const departmentId = analyticsDrilldown.departmentId ?? analyticsDepartmentId;
+    const classification = analyticsDrilldown.classification ?? analyticsClassification;
+    if (departmentId) filters.departmentId = departmentId;
+    if (classification) filters.classification = classification;
+    if (analyticsDrilldown.eventType) filters.eventType = analyticsDrilldown.eventType;
+    if (analyticsDrilldown.date) filters.date = analyticsDrilldown.date;
+    if (analyticsDrilldown.actorEmail) filters.actorEmail = analyticsDrilldown.actorEmail;
+
+    void getAnalyticsEvents(filters)
+      .then((response) => {
+        if (requestSeq !== analyticsEventsRequestSeqRef.current) return;
+        setAnalyticsEvents(response.items);
+      })
+      .catch(() => {
+        if (requestSeq !== analyticsEventsRequestSeqRef.current) return;
+        setAnalyticsEventsError('Không thể tải event chi tiết. Vui lòng thử lại.');
+      })
+      .finally(() => {
+        if (requestSeq === analyticsEventsRequestSeqRef.current) {
+          setAnalyticsEventsLoading(false);
+        }
+      });
+  }, [
+    analyticsClassification,
+    analyticsDays,
+    analyticsDepartmentId,
+    analyticsDrilldown,
+    canManageSystem,
+  ]);
 
   useEffect(() => {
     if (!hasProcessingDocuments(documentSummaries)) return;
@@ -3117,32 +3384,181 @@ export function App() {
                   <div className="admin-summary-grid analytics-summary-grid">
                     <div className="admin-summary-card">
                       <span>Yêu cầu upload</span>
-                      <strong>{analyticsSummary.totals.uploadIntentCreated}</strong>
+                      <button
+                        className="analytics-drilldown-button"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('uploadIntentCreated')}
+                        aria-label="Xem chi tiết yêu cầu upload"
+                      >
+                        {analyticsSummary.totals.uploadIntentCreated}
+                      </button>
                     </div>
                     <div className="admin-summary-card admin-summary-card--status">
                       <span>Tài liệu sẵn sàng</span>
-                      <strong>{analyticsSummary.totals.ready}</strong>
+                      <button
+                        className="analytics-drilldown-button"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('ready')}
+                        aria-label="Xem chi tiết tài liệu sẵn sàng"
+                      >
+                        {analyticsSummary.totals.ready}
+                      </button>
                     </div>
                     <div className="admin-summary-card admin-summary-card--locked">
                       <span>Bị từ chối</span>
-                      <strong>{analyticsSummary.totals.rejected}</strong>
+                      <button
+                        className="analytics-drilldown-button analytics-drilldown-button--danger"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('rejected')}
+                        aria-label="Xem chi tiết tài liệu bị từ chối"
+                      >
+                        {analyticsSummary.totals.rejected}
+                      </button>
                     </div>
                     <div className="admin-summary-card">
                       <span>Tải xuống</span>
-                      <strong>{analyticsSummary.totals.downloadRequested}</strong>
+                      <button
+                        className="analytics-drilldown-button"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('downloadRequested')}
+                        aria-label="Xem chi tiết tải xuống"
+                      >
+                        {analyticsSummary.totals.downloadRequested}
+                      </button>
                     </div>
                     <div className="admin-summary-card">
                       <span>Yêu cầu chia sẻ</span>
-                      <strong>{analyticsSummary.totals.shareRequested}</strong>
+                      <button
+                        className="analytics-drilldown-button"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('shareRequested')}
+                        aria-label="Xem chi tiết yêu cầu chia sẻ"
+                      >
+                        {analyticsSummary.totals.shareRequested}
+                      </button>
                     </div>
                     <div className="admin-summary-card">
                       <span>Chia sẻ đã duyệt</span>
-                      <strong>
+                      <button
+                        className="analytics-drilldown-button"
+                        type="button"
+                        onClick={() => openAnalyticsMetricDrilldown('shareCompleted')}
+                        aria-label="Xem chi tiết chia sẻ đã duyệt"
+                      >
                         {analyticsSummary.totals.shareGranted +
                           analyticsSummary.totals.shareApproved}
-                      </strong>
+                      </button>
                     </div>
                   </div>
+
+                  {analyticsDrilldown && (
+                    <section
+                      ref={analyticsDrilldownPanelRef}
+                      className="analytics-drilldown-panel"
+                      aria-labelledby="analytics-drilldown-heading"
+                    >
+                      <div className="analytics-security-heading">
+                        <div>
+                          <p className="section-kicker">Chi tiết</p>
+                          <h3 id="analytics-drilldown-heading">
+                            <BarChart3 size={18} />
+                            {analyticsDrilldown.title}
+                          </h3>
+                          <p className="document-view-context">{analyticsDrilldown.context}</p>
+                        </div>
+                        <button
+                          className="quiet-button"
+                          type="button"
+                          onClick={() => setAnalyticsDrilldown(null)}
+                        >
+                          <X size={15} />
+                          Đóng
+                        </button>
+                      </div>
+                      <div className="analytics-drilldown-total">
+                        <span>Tổng</span>
+                        <strong>{analyticsDrilldown.total}</strong>
+                      </div>
+                      {analyticsDrilldown.rows.length === 0 ? (
+                        <p className="document-view-context">Không có dòng chi tiết phù hợp.</p>
+                      ) : (
+                        <div
+                          className="analytics-table analytics-table--drilldown"
+                          role="table"
+                          aria-label="Chi tiết số liệu phân tích"
+                        >
+                          <div className="analytics-row analytics-row--header" role="row">
+                            <span role="columnheader">Mục</span>
+                            <span role="columnheader">Giá trị</span>
+                            <span role="columnheader">Ghi chú</span>
+                          </div>
+                          {analyticsDrilldown.rows.map((row) => (
+                            <div className="analytics-row" role="row" key={`${row.label}-${row.note ?? ''}`}>
+                              <span role="cell">{row.label}</span>
+                              <span role="cell">{row.value}</span>
+                              <span role="cell">{row.note ?? 'Tổng hợp'}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="analytics-event-panel">
+                        <div>
+                          <p className="section-kicker">Event gần nhất</p>
+                          <h4>Nhật ký chi tiết</h4>
+                        </div>
+                        {analyticsEventsLoading && (
+                          <p className="document-view-context" role="status">
+                            Đang tải event chi tiết...
+                          </p>
+                        )}
+                        {analyticsEventsError && (
+                          <p className="document-load-error" role="alert">
+                            {analyticsEventsError}
+                          </p>
+                        )}
+                        {!analyticsEventsLoading && !analyticsEventsError && analyticsEvents.length === 0 && (
+                          <p className="document-view-context">
+                            Chưa có event chi tiết phù hợp với bộ lọc này.
+                          </p>
+                        )}
+                        {!analyticsEventsLoading && !analyticsEventsError && analyticsEvents.length > 0 && (
+                          <div
+                            className="analytics-table analytics-table--events"
+                            role="table"
+                            aria-label="Event phân tích gần nhất"
+                          >
+                            <div className="analytics-row analytics-row--header" role="row">
+                              <span role="columnheader">Thời gian</span>
+                              <span role="columnheader">Event</span>
+                              <span role="columnheader">Người thao tác</span>
+                              <span role="columnheader">Tài liệu</span>
+                              <span role="columnheader">Kết quả</span>
+                            </div>
+                            {analyticsEvents.map((event) => (
+                              <div className="analytics-row" role="row" key={event.eventId}>
+                                <span role="cell">{formatUpdatedAt(event.occurredAt)}</span>
+                                <span role="cell">{analyticsEventTypeLabel(event.eventType)}</span>
+                                <span role="cell">
+                                  {event.actorEmail ?? event.actorId ?? 'Hệ thống'}
+                                  {event.actorDepartmentId ? ` · ${departmentLabelFor(event.actorDepartmentId)}` : ''}
+                                </span>
+                                <span role="cell">
+                                  {event.documentId ?? 'Không gắn tài liệu'}
+                                  {event.documentDepartmentId
+                                    ? ` · ${departmentLabelFor(event.documentDepartmentId)}`
+                                    : ''}
+                                </span>
+                                <span role="cell">
+                                  {analyticsOutcomeLabel(event.outcome)}
+                                  {event.reason ? ` · ${event.reason}` : event.status ? ` · ${event.status}` : ''}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
 
                   {analyticsSecuritySignals && (
                     <section
@@ -3369,7 +3785,15 @@ export function App() {
                         </div>
                         {analyticsSummary.byActor.slice(0, 5).map((bucket) => (
                           <div className="analytics-row" role="row" key={bucket.key}>
-                            <span role="cell">{analyticsActorLabel(bucket)}</span>
+                            <span role="cell">
+                              <button
+                                className="analytics-cell-button"
+                                type="button"
+                                onClick={() => openAnalyticsBucketDrilldown(analyticsActorDrilldown(bucket))}
+                              >
+                                {analyticsActorLabel(bucket)}
+                              </button>
+                            </span>
                             <span role="cell">
                               {bucket.departmentId
                                 ? departmentLabelFor(bucket.departmentId)
@@ -3403,7 +3827,24 @@ export function App() {
                         </div>
                         {analyticsSummary.byDay.map((bucket) => (
                           <div className="analytics-row" role="row" key={bucket.key}>
-                            <span role="cell">{formatAnalyticsDayLabel(bucket.label)}</span>
+                            <span role="cell">
+                              <button
+                                className="analytics-cell-button"
+                                type="button"
+                                onClick={() =>
+                                  openAnalyticsBucketDrilldown(
+                                    analyticsBucketDrilldown(
+                                      `day-${bucket.key}`,
+                                      `Ngày ${formatAnalyticsDayLabel(bucket.label)}`,
+                                      analyticsFilterContext,
+                                      bucket,
+                                    ),
+                                  )
+                                }
+                              >
+                                {formatAnalyticsDayLabel(bucket.label)}
+                              </button>
+                            </span>
                             <span role="cell">{bucket.uploadIntentCreated}</span>
                             <span role="cell">{bucket.ready}</span>
                             <span role="cell">{bucket.rejected}</span>
@@ -3439,7 +3880,24 @@ export function App() {
                           </div>
                           {analyticsSummary.byDepartment.map((bucket) => (
                             <div className="analytics-row" role="row" key={bucket.key}>
-                              <span role="cell">{departmentLabelFor(bucket.key)}</span>
+                              <span role="cell">
+                                <button
+                                  className="analytics-cell-button"
+                                  type="button"
+                                  onClick={() =>
+                                    openAnalyticsBucketDrilldown(
+                                      analyticsBucketDrilldown(
+                                        `department-${bucket.key}`,
+                                        `Phòng ban ${departmentLabelFor(bucket.key)}`,
+                                        analyticsFilterContext,
+                                        bucket,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  {departmentLabelFor(bucket.key)}
+                                </button>
+                              </span>
                               <span role="cell">{bucket.uploadIntentCreated}</span>
                               <span role="cell">{bucket.ready}</span>
                               <span role="cell">{bucket.downloadRequested}</span>
@@ -3478,7 +3936,24 @@ export function App() {
                           {analyticsSummary.byClassification.map((bucket) => (
                             <div className="analytics-row" role="row" key={bucket.key}>
                               <span role="cell">
-                                {analyticsClassificationLabels[bucket.label] ?? bucket.label}
+                                <button
+                                  className="analytics-cell-button"
+                                  type="button"
+                                  onClick={() =>
+                                    openAnalyticsBucketDrilldown(
+                                      analyticsBucketDrilldown(
+                                        `classification-${bucket.key}`,
+                                        `Phân loại ${
+                                          analyticsClassificationLabels[bucket.key] ?? bucket.label
+                                        }`,
+                                        analyticsFilterContext,
+                                        bucket,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  {analyticsClassificationLabels[bucket.key] ?? bucket.label}
+                                </button>
                               </span>
                               <span role="cell">{bucket.uploadIntentCreated}</span>
                               <span role="cell">{bucket.ready}</span>

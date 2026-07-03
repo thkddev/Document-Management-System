@@ -1,17 +1,19 @@
 import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getAnalyticsSummary } = vi.hoisted(() => ({
+const { getAnalyticsSummary, listAnalyticsEvents } = vi.hoisted(() => ({
   getAnalyticsSummary: vi.fn(),
+  listAnalyticsEvents: vi.fn(),
 }));
 
-vi.mock('../src/services/analytics.js', () => ({ getAnalyticsSummary }));
+vi.mock('../src/services/analytics.js', () => ({ getAnalyticsSummary, listAnalyticsEvents }));
 
 const { handler } = await import('../src/handlers/analytics.js');
 
 function createEvent(
   claims?: Record<string, unknown>,
   queryStringParameters: APIGatewayProxyEvent['queryStringParameters'] = { days: '7' },
+  path = '/analytics/summary',
 ): APIGatewayProxyEvent {
   return {
     body: null,
@@ -20,10 +22,10 @@ function createEvent(
     isBase64Encoded: false,
     multiValueHeaders: {},
     multiValueQueryStringParameters: null,
-    path: '/analytics/summary',
+    path,
     pathParameters: null,
     queryStringParameters,
-    resource: '/analytics/summary',
+    resource: path,
     stageVariables: null,
     requestContext: {
       accountId: '123456789012',
@@ -48,34 +50,34 @@ function createEvent(
         userAgent: 'vitest',
         userArn: null,
       },
-      path: '/analytics/summary',
+      path,
       requestId: 'request-123',
       requestTimeEpoch: 0,
       resourceId: 'resource-id',
-      resourcePath: '/analytics/summary',
+      resourcePath: path,
       stage: 'test',
     },
   };
 }
 
-describe('GET /analytics/summary handler', () => {
+const adminClaims = {
+  sub: 'admin-1',
+  email: 'admin@example.com',
+  'custom:departmentId': 'TECH',
+  'cognito:groups': 'SYSTEM_ADMIN',
+};
+
+describe('analytics handler', () => {
   beforeEach(() => {
     process.env.TABLE_NAME = 'dms-test';
     getAnalyticsSummary.mockReset();
+    listAnalyticsEvents.mockReset();
     getAnalyticsSummary.mockResolvedValue({ totals: {}, byDay: [] });
+    listAnalyticsEvents.mockResolvedValue({ items: [] });
   });
 
   it('chỉ cho System Admin xem số liệu phân tích', async () => {
-    const response = await handler(
-      createEvent({
-        sub: 'admin-1',
-        email: 'admin@example.com',
-        'custom:departmentId': 'TECH',
-        'cognito:groups': 'SYSTEM_ADMIN',
-      }),
-      {} as never,
-      () => undefined,
-    );
+    const response = await handler(createEvent(adminClaims), {} as never, () => undefined);
 
     expect(response?.statusCode).toBe(200);
     expect(getAnalyticsSummary).toHaveBeenCalledWith(
@@ -84,17 +86,9 @@ describe('GET /analytics/summary handler', () => {
     );
   });
 
-  it('truyền bộ lọc phòng ban và phân loại vào service', async () => {
+  it('truyền bộ lọc phòng ban và phân loại vào service summary', async () => {
     const response = await handler(
-      createEvent(
-        {
-          sub: 'admin-1',
-          email: 'admin@example.com',
-          'custom:departmentId': 'TECH',
-          'cognito:groups': 'SYSTEM_ADMIN',
-        },
-        { days: '14', departmentId: 'hr', classification: 'internal' },
-      ),
+      createEvent(adminClaims, { days: '14', departmentId: 'hr', classification: 'internal' }),
       {} as never,
       () => undefined,
     );
@@ -106,23 +100,50 @@ describe('GET /analytics/summary handler', () => {
     );
   });
 
-  it('báo lỗi khi bộ lọc không hợp lệ', async () => {
+  it('trả event chi tiết theo route events', async () => {
     const response = await handler(
       createEvent(
+        adminClaims,
         {
-          sub: 'admin-1',
-          email: 'admin@example.com',
-          'custom:departmentId': 'TECH',
-          'cognito:groups': 'SYSTEM_ADMIN',
+          days: '7',
+          eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+          departmentId: 'TECH',
+          classification: 'INTERNAL',
+          date: '2026-07-02',
+          actorEmail: 'thkd811@gmail.com',
+          limit: '20',
         },
-        { classification: 'SECRET' },
+        '/analytics/events',
       ),
+      {} as never,
+      () => undefined,
+    );
+
+    expect(response?.statusCode).toBe(200);
+    expect(listAnalyticsEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ tableName: 'dms-test' }),
+      {
+        days: 7,
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        departmentId: 'TECH',
+        classification: 'INTERNAL',
+        date: '2026-07-02',
+        actorEmail: 'thkd811@gmail.com',
+        limit: 20,
+      },
+    );
+  });
+
+  it('báo lỗi khi bộ lọc không hợp lệ', async () => {
+    const response = await handler(
+      createEvent(adminClaims, { classification: 'SECRET' }),
       {} as never,
       () => undefined,
     );
 
     expect(response?.statusCode).toBe(400);
     expect(getAnalyticsSummary).not.toHaveBeenCalled();
+    expect(listAnalyticsEvents).not.toHaveBeenCalled();
   });
 
   it('từ chối nhân viên thường', async () => {
@@ -138,5 +159,6 @@ describe('GET /analytics/summary handler', () => {
 
     expect(response?.statusCode).toBe(403);
     expect(getAnalyticsSummary).not.toHaveBeenCalled();
+    expect(listAnalyticsEvents).not.toHaveBeenCalled();
   });
 });

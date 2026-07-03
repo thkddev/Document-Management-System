@@ -78,6 +78,45 @@ export interface AnalyticsSummary {
   reconciliation: AnalyticsReconciliationSummary;
 }
 
+export type AnalyticsEventType =
+  | 'DOCUMENT_UPLOAD_INTENT_CREATED'
+  | 'DOCUMENT_READY'
+  | 'DOCUMENT_REJECTED'
+  | 'DOCUMENT_DOWNLOAD_REQUESTED'
+  | 'DOCUMENT_SHARE_REQUESTED'
+  | 'DOCUMENT_SHARE_GRANTED'
+  | 'DOCUMENT_SHARE_APPROVED'
+  | 'DOCUMENT_SHARE_REJECTED'
+  | 'DOCUMENT_SHARE_REVOKED';
+
+export interface AnalyticsEventDetail {
+  eventId: string;
+  eventType: AnalyticsEventType;
+  occurredAt: string;
+  date: string;
+  outcome: 'SUCCESS' | 'REJECTED' | 'FAILED';
+  actorId?: string;
+  actorEmail?: string;
+  actorDepartmentId?: string;
+  actorRoles?: string[];
+  documentId?: string;
+  documentDepartmentId?: string;
+  classification?: string;
+  fileType?: string;
+  sizeBytes?: number;
+  status?: string;
+  reason?: string;
+}
+
+export interface AnalyticsEventsResponse {
+  range: {
+    days: number;
+    from: string;
+    to: string;
+  };
+  items: AnalyticsEventDetail[];
+}
+
 type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'byActor' | 'storage' | 'reconciliation'> & {
   byActor?: AnalyticsActorBucket[];
   storage?: AnalyticsStorageSummary;
@@ -88,6 +127,13 @@ export interface AnalyticsSummaryFilters {
   days?: number;
   departmentId?: string;
   classification?: string;
+}
+
+export interface AnalyticsEventsFilters extends AnalyticsSummaryFilters {
+  eventType?: AnalyticsEventType;
+  date?: string;
+  actorEmail?: string;
+  limit?: number;
 }
 
 const emptyStorageSummary: AnalyticsStorageSummary = {
@@ -122,4 +168,17 @@ export function getAnalyticsSummary(
       reconciliation: summary.reconciliation ?? emptyReconciliationSummary,
     }),
   );
+}
+
+export function getAnalyticsEvents(
+  filters: AnalyticsEventsFilters = {},
+): Promise<AnalyticsEventsResponse> {
+  const params = new URLSearchParams({ days: String(filters.days ?? 7) });
+  if (filters.departmentId) params.set('departmentId', filters.departmentId);
+  if (filters.classification) params.set('classification', filters.classification);
+  if (filters.eventType) params.set('eventType', filters.eventType);
+  if (filters.date) params.set('date', filters.date);
+  if (filters.actorEmail) params.set('actorEmail', filters.actorEmail);
+  if (filters.limit) params.set('limit', String(filters.limit));
+  return apiFetch<AnalyticsEventsResponse>(`/analytics/events?${params.toString()}`);
 }

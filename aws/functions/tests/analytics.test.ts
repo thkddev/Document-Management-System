@@ -8,6 +8,7 @@ import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
   getAnalyticsSummary,
+  listAnalyticsEvents,
   writeAnalyticsEvent,
   writeAnalyticsEventBestEffort,
 } from '../src/services/analytics.js';
@@ -308,5 +309,64 @@ describe('analytics service', () => {
         status: 'NEEDS_REVIEW',
       }),
     );
+  });
+
+  it('liệt kê event chi tiết gần nhất theo bộ lọc', async () => {
+    const send = vi.fn(async (command) => {
+      if (command instanceof QueryCommand) {
+        return {
+          Items: [
+            marshall({
+              eventId: 'event-new',
+              eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+              occurredAt: '2026-07-02T09:00:00.000Z',
+              date: '2026-07-02',
+              actorId: 'user-1',
+              actorEmail: 'thkd811@gmail.com',
+              actorDepartmentId: 'TECH',
+              documentId: 'document-1',
+              documentDepartmentId: 'TECH',
+              classification: 'INTERNAL',
+              outcome: 'SUCCESS',
+            }),
+            marshall({
+              eventId: 'event-old',
+              eventType: 'DOCUMENT_READY',
+              occurredAt: '2026-07-02T08:00:00.000Z',
+              date: '2026-07-02',
+              actorId: 'upload-processor',
+              documentDepartmentId: 'TECH',
+              classification: 'INTERNAL',
+              outcome: 'SUCCESS',
+            }),
+          ],
+        };
+      }
+      return { Items: [] };
+    });
+
+    const response = await listAnalyticsEvents(
+      {
+        dynamodb: { send } as unknown as Pick<DynamoDBClient, 'send'>,
+        tableName: 'dms-test',
+        now: () => new Date('2026-07-02T10:00:00.000Z'),
+      },
+      {
+        days: 1,
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        departmentId: 'TECH',
+        classification: 'INTERNAL',
+        actorEmail: 'thkd811@gmail.com',
+      },
+    );
+
+    expect(response.items).toEqual([
+      expect.objectContaining({
+        eventId: 'event-new',
+        eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
+        actorEmail: 'thkd811@gmail.com',
+        documentId: 'document-1',
+      }),
+    ]);
   });
 });

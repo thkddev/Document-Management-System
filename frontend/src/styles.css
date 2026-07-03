@@ -1419,6 +1419,72 @@ select:focus-visible {
   color: #ae603a;
 }
 
+.analytics-drilldown-button {
+  justify-self: start;
+  padding: 0;
+  color: var(--ledger-blue);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.analytics-drilldown-button:hover,
+.analytics-cell-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.analytics-drilldown-button--danger {
+  color: var(--red);
+}
+
+.analytics-drilldown-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid rgba(37, 101, 124, 0.28);
+  border-left: 4px solid var(--ledger-blue);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.analytics-drilldown-total {
+  display: inline-grid;
+  width: fit-content;
+  min-width: 132px;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 32, 36, 0.14);
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.analytics-drilldown-total span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.analytics-drilldown-total strong {
+  color: var(--ledger-blue);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: 24px;
+}
+
+.analytics-event-panel {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.analytics-event-panel h4 {
+  margin: 0;
+  font-size: 18px;
+}
+
 .analytics-storage-panel {
   display: grid;
   gap: 16px;
@@ -1585,6 +1651,16 @@ select:focus-visible {
   grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(90px, 1fr));
 }
 
+.analytics-table--drilldown .analytics-row {
+  grid-template-columns: minmax(180px, 1.6fr) minmax(90px, 0.6fr) minmax(150px, 1.2fr);
+}
+
+.analytics-table--events .analytics-row {
+  grid-template-columns:
+    minmax(120px, 0.9fr) minmax(130px, 1fr) minmax(170px, 1.2fr)
+    minmax(190px, 1.4fr) minmax(150px, 1.1fr);
+}
+
 .analytics-row--header {
   min-height: 34px;
   color: #778287;
@@ -1598,6 +1674,19 @@ select:focus-visible {
 .analytics-row span:not(:first-child) {
   font-family: 'Cascadia Mono', Consolas, monospace;
   font-weight: 700;
+}
+
+.analytics-cell-button {
+  max-width: 100%;
+  padding: 0;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .admin-placeholder-note {
@@ -2943,7 +3032,8 @@ select:focus-visible {
   .analytics-row,
   .analytics-table--compact .analytics-row,
   .analytics-table--actor .analytics-row,
-  .analytics-table--reconciliation .analytics-row {
+  .analytics-table--reconciliation .analytics-row,
+  .analytics-table--drilldown .analytics-row {
     grid-template-columns: 1fr 1fr;
   }
 

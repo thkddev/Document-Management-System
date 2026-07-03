@@ -9,7 +9,9 @@ import {
 import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import type {
   AnalyticsActorBucket,
+  AnalyticsEventDetail,
   AnalyticsEventType,
+  AnalyticsEventsResponse,
   AnalyticsMetricSet,
   AnalyticsReconciliationCheck,
   AnalyticsReconciliationStatus,
@@ -81,6 +83,13 @@ export interface ListAnalyticsSummaryInput {
   days?: number;
   departmentId?: string;
   classification?: DocumentClassification;
+}
+
+export interface ListAnalyticsEventsInput extends ListAnalyticsSummaryInput {
+  eventType?: AnalyticsEventType;
+  date?: string;
+  actorEmail?: string;
+  limit?: number;
 }
 
 function emptyMetrics(): AnalyticsMetricSet {
@@ -445,30 +454,21 @@ async function getStorageSummary(
   };
 }
 
-function toAnalyticsEvent(raw: Record<string, unknown>): {
-  eventType: AnalyticsEventType;
-  date: string;
-  actorId?: string;
-  actorEmail?: string;
-  documentDepartmentId?: string;
-  actorDepartmentId?: string;
-  classification?: string;
-} | null {
+function toAnalyticsEvent(raw: Record<string, unknown>): AnalyticsEventDetail | null {
   const eventType = raw.eventType;
+  const occurredAt = raw.occurredAt;
   const date = raw.date;
+  const outcome = raw.outcome;
   if (typeof eventType !== 'string' || !(eventType in analyticsEventToMetric)) return null;
   if (typeof date !== 'string') return null;
-  const event: {
-    eventType: AnalyticsEventType;
-    date: string;
-    actorId?: string;
-    actorEmail?: string;
-    documentDepartmentId?: string;
-    actorDepartmentId?: string;
-    classification?: string;
-  } = {
+  const normalizedOutcome =
+    outcome === 'SUCCESS' || outcome === 'REJECTED' || outcome === 'FAILED' ? outcome : 'SUCCESS';
+  const event: AnalyticsEventDetail = {
+    eventId: typeof raw.eventId === 'string' ? raw.eventId : `${eventType}-${date}`,
     eventType: eventType as AnalyticsEventType,
+    occurredAt: typeof occurredAt === 'string' ? occurredAt : `${date}T00:00:00.000Z`,
     date,
+    outcome: normalizedOutcome,
   };
   if (typeof raw.actorId === 'string') {
     event.actorId = raw.actorId;
@@ -482,8 +482,34 @@ function toAnalyticsEvent(raw: Record<string, unknown>): {
   if (typeof raw.actorDepartmentId === 'string') {
     event.actorDepartmentId = raw.actorDepartmentId;
   }
-  if (typeof raw.classification === 'string') {
+  if (
+    raw.classification === 'PUBLIC' ||
+    raw.classification === 'INTERNAL' ||
+    raw.classification === 'CONFIDENTIAL' ||
+    raw.classification === 'RESTRICTED'
+  ) {
     event.classification = raw.classification;
+  }
+  if (Array.isArray(raw.actorRoles)) {
+    event.actorRoles = raw.actorRoles.filter(
+      (role): role is UserRole =>
+        role === 'SYSTEM_ADMIN' || role === 'DEPARTMENT_ADMIN' || role === 'EMPLOYEE',
+    );
+  }
+  if (typeof raw.documentId === 'string') {
+    event.documentId = raw.documentId;
+  }
+  if (typeof raw.fileType === 'string') {
+    event.fileType = raw.fileType;
+  }
+  if (typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes)) {
+    event.sizeBytes = raw.sizeBytes;
+  }
+  if (typeof raw.status === 'string') {
+    event.status = raw.status;
+  }
+  if (typeof raw.reason === 'string') {
+    event.reason = raw.reason;
   }
   return event;
 }
@@ -504,11 +530,25 @@ function matchesAnalyticsFilter(
   return true;
 }
 
-export async function getAnalyticsSummary(
-  deps: AnalyticsDeps,
-  input: ListAnalyticsSummaryInput = {},
-): Promise<AnalyticsSummaryResponse> {
-  const days = Math.min(Math.max(input.days ?? 7, 1), 30);
+function matchesAnalyticsEventFilter(
+  event: AnalyticsEventDetail,
+  input: ListAnalyticsEventsInput,
+): boolean {
+  if (input.eventType && event.eventType !== input.eventType) return false;
+  if (input.date && event.date !== input.date) return false;
+  if (input.actorEmail && event.actorEmail?.toLowerCase() !== input.actorEmail.toLowerCase()) {
+    return false;
+  }
+  return matchesAnalyticsFilter(event, input);
+}
+
+function dateRangeForAnalytics(deps: AnalyticsDeps, daysInput?: number): {
+  days: number;
+  dates: string[];
+  from: string;
+  to: string;
+} {
+  const days = Math.min(Math.max(daysInput ?? 7, 1), 30);
   const now = deps.now?.() ?? new Date();
   const today = startOfUtcDay(now);
   const dates = Array.from({ length: days }, (_, index) => {
@@ -516,6 +556,63 @@ export async function getAnalyticsSummary(
     date.setUTCDate(today.getUTCDate() - (days - index - 1));
     return dateKey(date);
   });
+  return {
+    days,
+    dates,
+    from: dates[0] ?? dateKey(today),
+    to: dates[dates.length - 1] ?? dateKey(today),
+  };
+}
+
+export async function listAnalyticsEvents(
+  deps: AnalyticsDeps,
+  input: ListAnalyticsEventsInput = {},
+): Promise<AnalyticsEventsResponse> {
+  const range = dateRangeForAnalytics(deps, input.days);
+  const dates = input.date ? range.dates.filter((date) => date === input.date) : range.dates;
+  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+  const events: AnalyticsEventDetail[] = [];
+
+  for (const date of dates) {
+    const response = await deps.dynamodb.send(
+      new QueryCommand({
+        TableName: deps.tableName,
+        KeyConditionExpression: 'pk = :pk AND begins_with(sk, :eventPrefix)',
+        ExpressionAttributeValues: {
+          ':pk': { S: `ANALYTICS#DATE#${date}` },
+          ':eventPrefix': { S: input.eventType ? `EVENT#${input.eventType}#` : 'EVENT#' },
+        },
+        ScanIndexForward: false,
+      }),
+    );
+
+    for (const item of response.Items ?? []) {
+      const event = toAnalyticsEvent(unmarshall(item));
+      if (!event) continue;
+      if (!matchesAnalyticsEventFilter(event, input)) continue;
+      events.push(event);
+    }
+  }
+
+  events.sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
+
+  return {
+    range: {
+      days: range.days,
+      from: range.from,
+      to: range.to,
+    },
+    items: events.slice(0, limit),
+  };
+}
+
+export async function getAnalyticsSummary(
+  deps: AnalyticsDeps,
+  input: ListAnalyticsSummaryInput = {},
+): Promise<AnalyticsSummaryResponse> {
+  const now = deps.now?.() ?? new Date();
+  const range = dateRangeForAnalytics(deps, input.days);
+  const { dates } = range;
 
   const totals = emptyMetrics();
   const dayBuckets = new Map<string, AnalyticsSummaryBucket>();
@@ -565,9 +662,9 @@ export async function getAnalyticsSummary(
 
   return {
     range: {
-      days,
-      from: dates[0] ?? dateKey(today),
-      to: dates[dates.length - 1] ?? dateKey(today),
+      days: range.days,
+      from: range.from,
+      to: range.to,
     },
     totals,
     byDay: [...dayBuckets.values()],

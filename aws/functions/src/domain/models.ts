@@ -309,3 +309,31 @@ export interface AnalyticsSummaryResponse {
   storage: AnalyticsStorageSummary;
   reconciliation: AnalyticsReconciliationSummary;
 }
+
+export interface AnalyticsEventDetail {
+  eventId: string;
+  eventType: AnalyticsEventType;
+  occurredAt: string;
+  date: string;
+  outcome: AuditOutcome;
+  actorId?: string;
+  actorEmail?: string;
+  actorDepartmentId?: string;
+  actorRoles?: UserRole[];
+  documentId?: string;
+  documentDepartmentId?: string;
+  classification?: DocumentClassification;
+  fileType?: string;
+  sizeBytes?: number;
+  status?: DocumentStatus | string;
+  reason?: string;
+}
+
+export interface AnalyticsEventsResponse {
+  range: {
+    days: number;
+    from: string;
+    to: string;
+  };
+  items: AnalyticsEventDetail[];
+}

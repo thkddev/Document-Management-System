@@ -643,10 +643,12 @@ export class DmsStack extends cdk.Stack {
         authorizationType: apigateway.AuthorizationType.COGNITO,
       });
 
-    api.root
-      .addResource('analytics')
-      .addResource('summary')
-      .addMethod('GET', new apigateway.LambdaIntegration(analyticsFunction), {
+    const analyticsResource = api.root.addResource('analytics');
+    analyticsResource.addResource('summary').addMethod('GET', new apigateway.LambdaIntegration(analyticsFunction), {
+      authorizer,
+      authorizationType: apigateway.AuthorizationType.COGNITO,
+    });
+    analyticsResource.addResource('events').addMethod('GET', new apigateway.LambdaIntegration(analyticsFunction), {
         authorizer,
         authorizationType: apigateway.AuthorizationType.COGNITO,
       });

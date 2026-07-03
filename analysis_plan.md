@@ -700,6 +700,22 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Đưa kết quả đối soát vào CSV và Excel export.
 - [x] Bổ sung test backend/frontend cho trạng thái khớp và lệch số liệu.
 
+### P8.8 - Drill-down số liệu phân tích
+
+- [x] Chốt thiết kế drill-down frontend-only từ `analyticsSummary` hiện có.
+- [x] Cho phép bấm card tổng quan để xem breakdown theo ngày, phòng ban và phân loại.
+- [x] Cho phép bấm dòng ngày, phòng ban, phân loại và người dùng để xem breakdown theo metric.
+- [x] Không thêm API backend hoặc tài nguyên AWS trong phạm vi gọn.
+- [x] Bổ sung test UI cho thao tác mở/đóng panel chi tiết.
+
+### P8.9 - API chi tiết analytics event
+
+- [x] Chốt thiết kế API `GET /analytics/events` cho System Admin.
+- [x] Trả danh sách event analytics gần nhất theo `days`, `eventType`, `departmentId`, `classification`, `date`, `actorEmail` và `limit`.
+- [x] Không trả nội dung file, token, presigned URL, S3 key hoặc dữ liệu nhạy cảm.
+- [x] Kết nối panel drill-down với API event detail.
+- [x] Bổ sung test service, handler, client và UI.
+
 ## 14. Phase 9 - Hardening và Release
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.

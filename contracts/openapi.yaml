@@ -231,6 +231,68 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '400':
           $ref: '#/components/responses/BadRequest'
+  /analytics/events:
+    get:
+      operationId: listAnalyticsEvents
+      summary: Lấy danh sách event phân tích gần nhất cho System Admin
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 7
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AnalyticsEventType'
+        - name: departmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [HR, TECH, SA]
+        - name: classification
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DocumentClassification'
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: actorEmail
+          in: query
+          required: false
+          schema:
+            type: string
+            format: email
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Danh sách event analytics metadata gần nhất
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsEventsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
   /documents:
     get:
       operationId: listDocuments
@@ -634,6 +696,86 @@ components:
           format: date-time
         requestId:
           type: string
+    AnalyticsEventType:
+      type: string
+      enum:
+        [
+          DOCUMENT_UPLOAD_INTENT_CREATED,
+          DOCUMENT_READY,
+          DOCUMENT_REJECTED,
+          DOCUMENT_DOWNLOAD_REQUESTED,
+          DOCUMENT_SHARE_REQUESTED,
+          DOCUMENT_SHARE_GRANTED,
+          DOCUMENT_SHARE_APPROVED,
+          DOCUMENT_SHARE_REJECTED,
+          DOCUMENT_SHARE_REVOKED,
+        ]
+    AnalyticsEventDetail:
+      type: object
+      required: [eventId, eventType, occurredAt, date, outcome]
+      properties:
+        eventId:
+          type: string
+        eventType:
+          $ref: '#/components/schemas/AnalyticsEventType'
+        occurredAt:
+          type: string
+          format: date-time
+        date:
+          type: string
+          format: date
+        outcome:
+          type: string
+          enum: [SUCCESS, REJECTED, FAILED]
+        actorId:
+          type: string
+        actorEmail:
+          type: string
+          format: email
+        actorDepartmentId:
+          type: string
+        actorRoles:
+          type: array
+          items:
+            type: string
+            enum: [SYSTEM_ADMIN, DEPARTMENT_ADMIN, EMPLOYEE]
+        documentId:
+          type: string
+        documentDepartmentId:
+          type: string
+        classification:
+          $ref: '#/components/schemas/DocumentClassification'
+        fileType:
+          type: string
+        sizeBytes:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+        reason:
+          type: string
+    AnalyticsEventsResponse:
+      type: object
+      required: [range, items]
+      properties:
+        range:
+          type: object
+          required: [days, from, to]
+          properties:
+            days:
+              type: integer
+              minimum: 1
+              maximum: 30
+            from:
+              type: string
+              format: date
+            to:
+              type: string
+              format: date
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsEventDetail'
     AnalyticsMetricSet:
       type: object
       required:

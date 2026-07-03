@@ -1,7 +1,12 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import type { APIGatewayProxyHandler, APIGatewayProxyResult } from 'aws-lambda';
-import { documentClassifications, type DocumentClassification } from '../domain/models.js';
-import { getAnalyticsSummary } from '../services/analytics.js';
+import {
+  analyticsEventTypes,
+  documentClassifications,
+  type AnalyticsEventType,
+  type DocumentClassification,
+} from '../domain/models.js';
+import { getAnalyticsSummary, listAnalyticsEvents } from '../services/analytics.js';
 import { documentPrincipalFromClaims } from '../shared/auth.js';
 import { errorResponse, jsonResponse } from '../shared/http.js';
 
@@ -25,6 +30,27 @@ function parseClassification(raw: string | undefined): DocumentClassification | 
   return documentClassifications.includes(normalized as DocumentClassification)
     ? (normalized as DocumentClassification)
     : undefined;
+}
+
+function parseEventType(raw: string | undefined): AnalyticsEventType | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toUpperCase();
+  return analyticsEventTypes.includes(normalized as AnalyticsEventType)
+    ? (normalized as AnalyticsEventType)
+    : undefined;
+}
+
+function parseDate(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : undefined;
+}
+
+function parseLimit(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) return undefined;
+  return parsed;
 }
 
 export const handler: APIGatewayProxyHandler = async (event): Promise<APIGatewayProxyResult> => {
@@ -67,8 +93,18 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
     const days = parseDays(query.days);
     const departmentId = parseDepartmentId(query.departmentId);
     const classification = parseClassification(query.classification);
+    const eventType = parseEventType(query.eventType);
+    const date = parseDate(query.date);
+    const limit = parseLimit(query.limit);
 
-    if (query.days && days === undefined) {
+    if (
+      (query.days && days === undefined) ||
+      (query.departmentId && departmentId === undefined) ||
+      (query.classification && classification === undefined) ||
+      (query.eventType && eventType === undefined) ||
+      (query.date && date === undefined) ||
+      (query.limit && limit === undefined)
+    ) {
       return errorResponse(400, {
         code: 'INVALID_ANALYTICS_FILTER',
         message: 'Bộ lọc phân tích không hợp lệ.',
@@ -76,34 +112,41 @@ export const handler: APIGatewayProxyHandler = async (event): Promise<APIGateway
       });
     }
 
-    if (query.departmentId && departmentId === undefined) {
-      return errorResponse(400, {
-        code: 'INVALID_ANALYTICS_FILTER',
-        message: 'Bộ lọc phân tích không hợp lệ.',
-        requestId,
-      });
-    }
-
-    if (query.classification && classification === undefined) {
-      return errorResponse(400, {
-        code: 'INVALID_ANALYTICS_FILTER',
-        message: 'Bộ lọc phân tích không hợp lệ.',
-        requestId,
-      });
-    }
-
-    const input: { days?: number; departmentId?: string; classification?: DocumentClassification } =
-      {};
+    const input: {
+      days?: number;
+      departmentId?: string;
+      classification?: DocumentClassification;
+      eventType?: AnalyticsEventType;
+      date?: string;
+      actorEmail?: string;
+      limit?: number;
+    } = {};
     if (days !== undefined) input.days = days;
     if (departmentId !== undefined) input.departmentId = departmentId;
     if (classification !== undefined) input.classification = classification;
+    if (eventType !== undefined) input.eventType = eventType;
+    if (date !== undefined) input.date = date;
+    if (query.actorEmail?.trim()) input.actorEmail = query.actorEmail.trim().toLowerCase();
+    if (limit !== undefined) input.limit = limit;
 
-    const summary = await getAnalyticsSummary({ dynamodb, tableName: process.env.TABLE_NAME }, input);
+    const path = event.resource ?? event.path;
+    if (path.endsWith('/events')) {
+      const events = await listAnalyticsEvents(
+        { dynamodb, tableName: process.env.TABLE_NAME },
+        input,
+      );
+      return jsonResponse(200, events);
+    }
+
+    const summary = await getAnalyticsSummary(
+      { dynamodb, tableName: process.env.TABLE_NAME },
+      input,
+    );
     return jsonResponse(200, summary);
   } catch (err) {
-    console.error('getAnalyticsSummary failed', { requestId, err });
+    console.error('analytics request failed', { requestId, err });
     return errorResponse(500, {
-      code: 'ANALYTICS_SUMMARY_FAILED',
+      code: 'ANALYTICS_REQUEST_FAILED',
       message: 'Không thể tải dữ liệu phân tích. Vui lòng thử lại.',
       requestId,
     });
