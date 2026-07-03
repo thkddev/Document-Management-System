@@ -686,6 +686,19 @@ components:
               type: string
             label:
               type: string
+    AnalyticsActorBucket:
+      allOf:
+        - $ref: '#/components/schemas/AnalyticsSummaryBucket'
+        - type: object
+          required: [actorId]
+          properties:
+            actorId:
+              type: string
+            email:
+              type: string
+              format: email
+            departmentId:
+              type: string
     AnalyticsStorageBucket:
       type: object
       required:
@@ -769,7 +782,7 @@ components:
             $ref: '#/components/schemas/AnalyticsStorageBucket'
     AnalyticsSummaryResponse:
       type: object
-      required: [range, totals, byDay, byDepartment, byClassification, storage]
+      required: [range, totals, byDay, byDepartment, byClassification, byActor, storage]
       properties:
         range:
           type: object
@@ -799,6 +812,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AnalyticsSummaryBucket'
+        byActor:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticsActorBucket'
         storage:
           $ref: '#/components/schemas/AnalyticsStorageSummary'
     DocumentSummary:

@@ -8,6 +8,7 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import type {
+  AnalyticsActorBucket,
   AnalyticsEventType,
   AnalyticsMetricSet,
   AnalyticsStorageBucket,
@@ -196,6 +197,34 @@ function bucketFor(
   return bucket;
 }
 
+function totalMetricCount(bucket: AnalyticsMetricSet): number {
+  return Object.keys(analyticsEventToMetric).reduce(
+    (total, eventType) => total + bucket[analyticsEventToMetric[eventType as AnalyticsEventType]],
+    0,
+  );
+}
+
+function actorBucketFor(
+  map: Map<string, AnalyticsActorBucket>,
+  event: NonNullable<ReturnType<typeof toAnalyticsEvent>>,
+): AnalyticsActorBucket {
+  const actorId = event.actorId ?? 'UNKNOWN';
+  const email = event.actorEmail?.toLowerCase();
+  const key = email ?? actorId;
+  const existing = map.get(key);
+  if (existing) return existing;
+  const bucket: AnalyticsActorBucket = {
+    key,
+    label: email ?? (actorId === 'UNKNOWN' ? 'Không xác định' : actorId),
+    actorId,
+    ...emptyMetrics(),
+  };
+  if (email) bucket.email = email;
+  if (event.actorDepartmentId) bucket.departmentId = event.actorDepartmentId;
+  map.set(key, bucket);
+  return bucket;
+}
+
 function emptyStorageSummary(): AnalyticsStorageSummary {
   return {
     documentCount: 0,
@@ -367,6 +396,8 @@ async function getStorageSummary(
 function toAnalyticsEvent(raw: Record<string, unknown>): {
   eventType: AnalyticsEventType;
   date: string;
+  actorId?: string;
+  actorEmail?: string;
   documentDepartmentId?: string;
   actorDepartmentId?: string;
   classification?: string;
@@ -378,6 +409,8 @@ function toAnalyticsEvent(raw: Record<string, unknown>): {
   const event: {
     eventType: AnalyticsEventType;
     date: string;
+    actorId?: string;
+    actorEmail?: string;
     documentDepartmentId?: string;
     actorDepartmentId?: string;
     classification?: string;
@@ -385,6 +418,12 @@ function toAnalyticsEvent(raw: Record<string, unknown>): {
     eventType: eventType as AnalyticsEventType,
     date,
   };
+  if (typeof raw.actorId === 'string') {
+    event.actorId = raw.actorId;
+  }
+  if (typeof raw.actorEmail === 'string') {
+    event.actorEmail = raw.actorEmail;
+  }
   if (typeof raw.documentDepartmentId === 'string') {
     event.documentDepartmentId = raw.documentDepartmentId;
   }
@@ -429,6 +468,7 @@ export async function getAnalyticsSummary(
   const dayBuckets = new Map<string, AnalyticsSummaryBucket>();
   const departmentBuckets = new Map<string, AnalyticsSummaryBucket>();
   const classificationBuckets = new Map<string, AnalyticsSummaryBucket>();
+  const actorBuckets = new Map<string, AnalyticsActorBucket>();
   for (const date of dates) {
     dayBuckets.set(date, { key: date, label: date, ...emptyMetrics() });
   }
@@ -451,6 +491,7 @@ export async function getAnalyticsSummary(
       if (!matchesAnalyticsFilter(event, input)) continue;
       addMetric(totals, event.eventType);
       addMetric(bucketFor(dayBuckets, event.date, event.date), event.eventType);
+      addMetric(actorBucketFor(actorBuckets, event), event.eventType);
       addMetric(
         bucketFor(
           departmentBuckets,
@@ -481,6 +522,11 @@ export async function getAnalyticsSummary(
     ),
     byClassification: [...classificationBuckets.values()].sort((left, right) =>
       left.label.localeCompare(right.label, 'vi'),
+    ),
+    byActor: [...actorBuckets.values()].sort(
+      (left, right) =>
+        totalMetricCount(right) - totalMetricCount(left) ||
+        left.label.localeCompare(right.label, 'vi'),
     ),
     storage,
   };

@@ -19,7 +19,7 @@ describe('analytics client', () => {
     );
   });
 
-  it('bù storage rỗng khi backend cũ chưa trả dữ liệu dung lượng', async () => {
+  it('bù dữ liệu rỗng khi backend cũ chưa trả trường mới', async () => {
     apiFetch.mockResolvedValue({
       range: { days: 7, from: '2026-07-01', to: '2026-07-07' },
       totals: {},
@@ -29,6 +29,7 @@ describe('analytics client', () => {
     });
 
     await expect(getAnalyticsSummary()).resolves.toMatchObject({
+      byActor: [],
       storage: {
         documentCount: 0,
         sizeBytes: 0,

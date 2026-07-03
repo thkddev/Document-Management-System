@@ -1575,6 +1575,12 @@ select:focus-visible {
   grid-template-columns: minmax(150px, 1.5fr) repeat(4, minmax(82px, 1fr));
 }
 
+.analytics-table--actor .analytics-row {
+  grid-template-columns:
+    minmax(180px, 1.8fr) minmax(110px, 1fr) minmax(72px, 0.7fr)
+    repeat(3, minmax(82px, 0.8fr));
+}
+
 .analytics-row--header {
   min-height: 34px;
   color: #778287;
@@ -2931,7 +2937,8 @@ select:focus-visible {
   }
 
   .analytics-row,
-  .analytics-table--compact .analytics-row {
+  .analytics-table--compact .analytics-row,
+  .analytics-table--actor .analytics-row {
     grid-template-columns: 1fr 1fr;
   }
 

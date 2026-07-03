@@ -86,12 +86,17 @@ describe('analytics service', () => {
               marshall({
                 eventType: 'DOCUMENT_UPLOAD_INTENT_CREATED',
                 date,
+                actorId: 'user-1',
+                actorEmail: 'thkd811@gmail.com',
+                actorDepartmentId: 'TECH',
                 documentDepartmentId: 'TECH',
                 classification: 'INTERNAL',
               }),
               marshall({
                 eventType: 'DOCUMENT_READY',
                 date,
+                actorId: 'upload-processor',
+                actorDepartmentId: 'TECH',
                 documentDepartmentId: 'TECH',
                 classification: 'INTERNAL',
               }),
@@ -104,12 +109,16 @@ describe('analytics service', () => {
               marshall({
                 eventType: 'DOCUMENT_REJECTED',
                 date,
+                actorId: 'upload-processor',
+                actorDepartmentId: 'HR',
                 documentDepartmentId: 'HR',
                 classification: 'CONFIDENTIAL',
               }),
               marshall({
                 eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
                 date,
+                actorId: 'user-1',
+                actorEmail: 'thkd811@gmail.com',
                 actorDepartmentId: 'TECH',
               }),
             ],
@@ -169,6 +178,15 @@ describe('analytics service', () => {
       uploadIntentCreated: 1,
       ready: 1,
     });
+    expect(summary.byActor[0]).toMatchObject({
+      key: 'thkd811@gmail.com',
+      label: 'thkd811@gmail.com',
+      actorId: 'user-1',
+      email: 'thkd811@gmail.com',
+      departmentId: 'TECH',
+      uploadIntentCreated: 1,
+      downloadRequested: 1,
+    });
     expect(summary.storage).toMatchObject({
       documentCount: 2,
       sizeBytes: 3072,
@@ -204,6 +222,10 @@ describe('analytics service', () => {
     });
     expect(filteredSummary.byDepartment).toHaveLength(1);
     expect(filteredSummary.byClassification).toHaveLength(1);
+    expect(filteredSummary.byActor.map((bucket) => bucket.key)).toEqual([
+      'thkd811@gmail.com',
+      'upload-processor',
+    ]);
     expect(filteredSummary.storage).toMatchObject({
       documentCount: 1,
       sizeBytes: 1024,

@@ -249,6 +249,12 @@ export interface AnalyticsSummaryBucket extends AnalyticsMetricSet {
   label: string;
 }
 
+export interface AnalyticsActorBucket extends AnalyticsSummaryBucket {
+  actorId: string;
+  email?: string;
+  departmentId?: string;
+}
+
 export interface AnalyticsStorageBucket {
   key: string;
   label: string;
@@ -282,5 +288,6 @@ export interface AnalyticsSummaryResponse {
   byDay: AnalyticsSummaryBucket[];
   byDepartment: AnalyticsSummaryBucket[];
   byClassification: AnalyticsSummaryBucket[];
+  byActor: AnalyticsActorBucket[];
   storage: AnalyticsStorageSummary;
 }

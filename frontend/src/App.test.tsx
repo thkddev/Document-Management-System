@@ -288,6 +288,24 @@ const analyticsSummary = {
       shareRevoked: 0,
     },
   ],
+  byActor: [
+    {
+      key: 'thkd811@gmail.com',
+      label: 'thkd811@gmail.com',
+      actorId: 'user-1',
+      email: 'thkd811@gmail.com',
+      departmentId: 'TECH',
+      uploadIntentCreated: 2,
+      ready: 0,
+      rejected: 0,
+      downloadRequested: 4,
+      shareRequested: 1,
+      shareGranted: 1,
+      shareApproved: 1,
+      shareRejected: 0,
+      shareRevoked: 0,
+    },
+  ],
   storage: {
     documentCount: 3,
     sizeBytes: 3_670_016,
@@ -350,6 +368,8 @@ describe('buildAnalyticsCsv', () => {
     expect(csv).toContain('Xu hướng theo ngày');
     expect(csv).toContain('Theo phòng ban');
     expect(csv).toContain('Theo phân loại');
+    expect(csv).toContain('Theo người dùng');
+    expect(csv).toContain('thkd811@gmail.com,Kỹ thuật,9,2,0,0,4,1,1,1,0,0');
     expect(csv).toContain('Yêu cầu upload,3');
     expect(csv).toContain('Dung lượng lưu trữ');
     expect(csv).toContain('Tổng dung lượng bytes,3670016');
@@ -379,6 +399,7 @@ describe('buildAnalyticsCsv', () => {
     expect(workbookXml).toContain('Theo ngay');
     expect(workbookXml).toContain('Theo phong ban');
     expect(workbookXml).toContain('Theo phan loai');
+    expect(workbookXml).toContain('Theo nguoi dung');
     expect(workbookXml).toContain('Dung luong PB');
     expect(workbookXml).toContain('Dung luong phan loai');
     expect(workbookXml).toContain('Dung luong file');
@@ -413,10 +434,10 @@ describe('buildAnalyticsCsv', () => {
     );
 
     const files = unzipSync(bytes);
-    const emptyDepartmentSheet = files['xl/worksheets/sheet5.xml'];
-    const emptyDepartmentTable = files['xl/tables/table5.xml'];
-    const emptyClassificationTable = files['xl/tables/table6.xml'];
-    const emptyFileTypeTable = files['xl/tables/table7.xml'];
+    const emptyDepartmentSheet = files['xl/worksheets/sheet6.xml'];
+    const emptyDepartmentTable = files['xl/tables/table6.xml'];
+    const emptyClassificationTable = files['xl/tables/table7.xml'];
+    const emptyFileTypeTable = files['xl/tables/table8.xml'];
     expect(emptyDepartmentSheet).toBeDefined();
     expect(emptyDepartmentTable).toBeDefined();
     expect(emptyClassificationTable).toBeDefined();
@@ -648,6 +669,8 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: /Dung lượng lưu trữ/ })).toBeInTheDocument();
     expect(screen.getByText('Tổng dung lượng').nextElementSibling).toHaveTextContent('3,5 MB');
     expect(screen.getByText('Loại file lớn nhất').nextElementSibling).toHaveTextContent('PDF');
+    expect(screen.getByRole('heading', { name: /Hoạt động người dùng/ })).toBeInTheDocument();
+    expect(screen.getAllByText('thkd811@gmail.com').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Theo phòng ban').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();

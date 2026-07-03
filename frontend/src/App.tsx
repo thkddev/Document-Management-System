@@ -352,6 +352,29 @@ function analyticsStorageRows(
   ];
 }
 
+function analyticsActorTotal(bucket: AnalyticsSummary['byActor'][number]): number {
+  return analyticsMetricColumns.reduce((total, column) => total + bucket[column.key], 0);
+}
+
+function analyticsActorLabel(bucket: AnalyticsSummary['byActor'][number]): string {
+  return bucket.email ?? bucket.label ?? bucket.actorId;
+}
+
+function analyticsActorRows(title: string, rows: AnalyticsSummary['byActor']): string[] {
+  return [
+    title,
+    csvRow(['Người dùng', 'Phòng ban', 'Tổng hoạt động', ...analyticsMetricColumns.map((column) => column.label)]),
+    ...rows.map((bucket) =>
+      csvRow([
+        analyticsActorLabel(bucket),
+        bucket.departmentId ? departmentLabelFor(bucket.departmentId) : 'Không xác định',
+        analyticsActorTotal(bucket),
+        ...analyticsMetricColumns.map((column) => bucket[column.key]),
+      ]),
+    ),
+  ];
+}
+
 export function buildAnalyticsCsv(
   summary: AnalyticsSummary,
   filters: {
@@ -390,6 +413,8 @@ export function buildAnalyticsCsv(
     ...analyticsRows('Theo phân loại', summary.byClassification, 'Phân loại', (bucket) =>
       analyticsClassificationLabels[bucket.key] ?? bucket.label,
     ),
+    '',
+    ...analyticsActorRows('Theo người dùng', summary.byActor),
     '',
     ...analyticsStorageRows('Dung lượng theo phòng ban', summary.storage.byDepartment, 'Phòng ban', (bucket) =>
       departmentLabelFor(bucket.key),
@@ -651,6 +676,18 @@ function analyticsWorkbookSheets(
         ['Phân loại', ...metricHeaders],
         ...summary.byClassification.map((bucket) => [
           analyticsClassificationLabels[bucket.key] ?? bucket.label,
+          ...metricValues(bucket),
+        ]),
+      ],
+    },
+    {
+      name: 'Theo nguoi dung',
+      rows: [
+        ['Người dùng', 'Phòng ban', 'Tổng hoạt động', ...metricHeaders],
+        ...summary.byActor.map((bucket) => [
+          analyticsActorLabel(bucket),
+          bucket.departmentId ? departmentLabelFor(bucket.departmentId) : 'Không xác định',
+          analyticsActorTotal(bucket),
           ...metricValues(bucket),
         ]),
       ],
@@ -3186,6 +3223,64 @@ export function App() {
                         )}
                       </div>
                     </div>
+                  </section>
+
+                  <section className="analytics-storage-panel" aria-labelledby="analytics-actor-heading">
+                    <div className="analytics-security-heading">
+                      <div>
+                        <p className="section-kicker">Người dùng</p>
+                        <h3 id="analytics-actor-heading">
+                          <Users size={18} />
+                          Hoạt động người dùng
+                        </h3>
+                      </div>
+                      <span className="analytics-security-status">
+                        {analyticsSummary.byActor.length} người dùng
+                      </span>
+                    </div>
+                    <p className="document-view-context">
+                      Xếp hạng theo tổng số thao tác upload, xử lý, tải xuống và chia sẻ trong bộ lọc hiện tại.
+                    </p>
+                    {analyticsSummary.byActor.length === 0 ? (
+                      <div className="empty-state">
+                        <Users size={28} />
+                        <h3>Chưa có dữ liệu người dùng</h3>
+                        <p>Các thao tác mới sẽ được tổng hợp tại đây.</p>
+                      </div>
+                    ) : (
+                      <div
+                        className="analytics-table analytics-table--actor"
+                        role="table"
+                        aria-label="Phân tích hoạt động người dùng"
+                      >
+                        <div className="analytics-row analytics-row--header" role="row">
+                          <span role="columnheader">Người dùng</span>
+                          <span role="columnheader">Phòng ban</span>
+                          <span role="columnheader">Tổng</span>
+                          <span role="columnheader">Upload</span>
+                          <span role="columnheader">Tải xuống</span>
+                          <span role="columnheader">Chia sẻ</span>
+                        </div>
+                        {analyticsSummary.byActor.slice(0, 5).map((bucket) => (
+                          <div className="analytics-row" role="row" key={bucket.key}>
+                            <span role="cell">{analyticsActorLabel(bucket)}</span>
+                            <span role="cell">
+                              {bucket.departmentId
+                                ? departmentLabelFor(bucket.departmentId)
+                                : 'Không xác định'}
+                            </span>
+                            <span role="cell">{analyticsActorTotal(bucket)}</span>
+                            <span role="cell">{bucket.uploadIntentCreated}</span>
+                            <span role="cell">{bucket.downloadRequested}</span>
+                            <span role="cell">
+                              {bucket.shareRequested +
+                                bucket.shareGranted +
+                                bucket.shareApproved}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </section>
 
                   <div className="analytics-tables">

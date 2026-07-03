@@ -684,6 +684,14 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [x] Đưa dữ liệu dung lượng vào CSV và Excel export.
 - [x] Bổ sung test service analytics, contract frontend và UI/export.
 
+### P8.6 - Phân tích hoạt động người dùng
+
+- [x] Chốt thiết kế tổng hợp hoạt động theo người dùng từ analytics event hiện có.
+- [x] Mở rộng `GET /analytics/summary` trả thêm `byActor`.
+- [x] Hiển thị khối `Hoạt động người dùng` trên trang `Phân tích`.
+- [x] Đưa dữ liệu người dùng vào CSV và Excel export.
+- [x] Bổ sung test backend/frontend cho metric theo người dùng.
+
 ## 14. Phase 9 - Hardening và Release
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.

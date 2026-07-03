@@ -17,6 +17,12 @@ export interface AnalyticsSummaryBucket extends AnalyticsMetricSet {
   label: string;
 }
 
+export interface AnalyticsActorBucket extends AnalyticsSummaryBucket {
+  actorId: string;
+  email?: string;
+  departmentId?: string;
+}
+
 export interface AnalyticsStorageBucket {
   key: string;
   label: string;
@@ -50,10 +56,12 @@ export interface AnalyticsSummary {
   byDay: AnalyticsSummaryBucket[];
   byDepartment: AnalyticsSummaryBucket[];
   byClassification: AnalyticsSummaryBucket[];
+  byActor: AnalyticsActorBucket[];
   storage: AnalyticsStorageSummary;
 }
 
-type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'storage'> & {
+type AnalyticsSummaryApiResponse = Omit<AnalyticsSummary, 'byActor' | 'storage'> & {
+  byActor?: AnalyticsActorBucket[];
   storage?: AnalyticsStorageSummary;
 };
 
@@ -84,6 +92,7 @@ export function getAnalyticsSummary(
   return apiFetch<AnalyticsSummaryApiResponse>(`/analytics/summary?${params.toString()}`).then(
     (summary) => ({
       ...summary,
+      byActor: summary.byActor ?? [],
       storage: summary.storage ?? emptyStorageSummary,
     }),
   );
