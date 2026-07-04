@@ -746,10 +746,14 @@ describe('App', () => {
         limit: 20,
       }),
     );
-    expect(await screen.findByRole('table', { name: 'Event phân tích gần nhất' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('table', { name: 'Event phân tích gần nhất' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Theo ngày')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
-    expect(screen.queryByRole('table', { name: 'Chi tiết số liệu phân tích' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('table', { name: 'Chi tiết số liệu phân tích' }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '02/07/2026' }));
     expect(screen.getByRole('heading', { name: 'Ngày 02/07/2026' })).toBeInTheDocument();
     await waitFor(() =>
@@ -1066,6 +1070,55 @@ describe('App', () => {
     });
     expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
     expect(screen.queryByText('sale@example.com')).not.toBeInTheDocument();
+  });
+
+  it('phân trang danh sách người dùng quản trị sau khi lọc', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+      displayName: 'Duy Admin',
+    };
+    mocks.listAdminUsers.mockResolvedValue(
+      Array.from({ length: 12 }, (_, index) => ({
+        id: `admin-user-${index + 1}`,
+        name: `Người dùng ${String(index + 1).padStart(2, '0')}`,
+        email: `user-${String(index + 1).padStart(2, '0')}@example.com`,
+        departmentId: index % 2 === 0 ? 'TECH' : 'HR',
+        roles: ['EMPLOYEE'],
+        status: 'CONFIRMED',
+        enabled: true,
+        createdAt: `2026-07-${String(index + 1).padStart(2, '0')}T08:00:00.000Z`,
+        updatedAt: `2026-07-${String(index + 1).padStart(2, '0')}T08:00:00.000Z`,
+      })),
+    );
+    renderApp();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
+    await screen.findByText('user-01@example.com');
+
+    expect(screen.getByText('Đang xem 1-10 trong 12 người dùng')).toBeInTheDocument();
+    expect(screen.queryByText('user-11@example.com')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
+
+    expect(screen.getByText('Đang xem 11-12 trong 12 người dùng')).toBeInTheDocument();
+    expect(screen.getByText('user-11@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('user-01@example.com')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Số dòng'), {
+      target: { value: '20' },
+    });
+
+    expect(screen.getByText('Đang xem 1-12 trong 12 người dùng')).toBeInTheDocument();
+    expect(screen.getByText('user-01@example.com')).toBeInTheDocument();
+    expect(screen.getByText('user-12@example.com')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('Tên hoặc email'), {
+      target: { value: 'khong-co-user' },
+    });
+
+    expect(screen.getByText('Không tìm thấy người dùng')).toBeInTheDocument();
+    expect(screen.queryByText(/Đang xem/)).not.toBeInTheDocument();
   });
 
   it('hiển thị lỗi khi không tải được người dùng quản trị từ Cognito', async () => {

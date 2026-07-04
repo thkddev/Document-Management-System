@@ -93,6 +93,7 @@ type AdminAuditOutcomeFilter = 'ALL' | AdminAuditEvent['outcome'];
 type AnalyticsDaysFilter = 7 | 14 | 30;
 type AnalyticsDrilldownMetricKey = keyof AnalyticsSummary['totals'] | 'shareCompleted';
 type AdminRole = AdminUserRole;
+type AdminUserPageSize = (typeof adminUserPageSizeOptions)[number];
 
 interface AppNotification {
   id: string;
@@ -327,7 +328,9 @@ type DepartmentId = (typeof departmentOptions)[number]['id'];
 const defaultDepartmentCounts: Record<DepartmentId, number> = { HR: 0, TECH: 0, SA: 0 };
 
 function departmentLabelFor(departmentId: string): string {
-  return departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId;
+  return (
+    departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId
+  );
 }
 
 function escapeCsvCell(value: string | number): string {
@@ -446,7 +449,9 @@ function analyticsOutcomeLabel(outcome: AnalyticsEventDetail['outcome']): string
   return 'Thất bại';
 }
 
-function analyticsBucketMetricRows(bucket: AnalyticsSummary['byDay'][number]): AnalyticsDrilldownRow[] {
+function analyticsBucketMetricRows(
+  bucket: AnalyticsSummary['byDay'][number],
+): AnalyticsDrilldownRow[] {
   return [
     ...analyticsMetricColumns.map((column) => ({
       label: column.label,
@@ -521,11 +526,15 @@ function analyticsBucketDrilldown(
   };
 }
 
-function analyticsActorDrilldown(bucket: AnalyticsSummary['byActor'][number]): AnalyticsDrilldownSelection {
+function analyticsActorDrilldown(
+  bucket: AnalyticsSummary['byActor'][number],
+): AnalyticsDrilldownSelection {
   return {
     id: `actor-${bucket.key}`,
     title: analyticsActorLabel(bucket),
-    context: bucket.departmentId ? departmentLabelFor(bucket.departmentId) : 'Không xác định phòng ban',
+    context: bucket.departmentId
+      ? departmentLabelFor(bucket.departmentId)
+      : 'Không xác định phòng ban',
     total: analyticsActorTotal(bucket),
     rows: analyticsBucketMetricRows(bucket),
     actorEmail: bucket.email,
@@ -535,7 +544,12 @@ function analyticsActorDrilldown(bucket: AnalyticsSummary['byActor'][number]): A
 function analyticsActorRows(title: string, rows: AnalyticsSummary['byActor']): string[] {
   return [
     title,
-    csvRow(['Người dùng', 'Phòng ban', 'Tổng hoạt động', ...analyticsMetricColumns.map((column) => column.label)]),
+    csvRow([
+      'Người dùng',
+      'Phòng ban',
+      'Tổng hoạt động',
+      ...analyticsMetricColumns.map((column) => column.label),
+    ]),
     ...rows.map((bucket) =>
       csvRow([
         analyticsActorLabel(bucket),
@@ -604,22 +618,34 @@ export function buildAnalyticsCsv(
       departmentLabelFor(bucket.key),
     ),
     '',
-    ...analyticsRows('Theo phân loại', summary.byClassification, 'Phân loại', (bucket) =>
-      analyticsClassificationLabels[bucket.key] ?? bucket.label,
+    ...analyticsRows(
+      'Theo phân loại',
+      summary.byClassification,
+      'Phân loại',
+      (bucket) => analyticsClassificationLabels[bucket.key] ?? bucket.label,
     ),
     '',
     ...analyticsActorRows('Theo người dùng', summary.byActor),
     '',
-    ...analyticsStorageRows('Dung lượng theo phòng ban', summary.storage.byDepartment, 'Phòng ban', (bucket) =>
-      departmentLabelFor(bucket.key),
+    ...analyticsStorageRows(
+      'Dung lượng theo phòng ban',
+      summary.storage.byDepartment,
+      'Phòng ban',
+      (bucket) => departmentLabelFor(bucket.key),
     ),
     '',
-    ...analyticsStorageRows('Dung lượng theo phân loại', summary.storage.byClassification, 'Phân loại', (bucket) =>
-      analyticsClassificationLabels[bucket.key] ?? bucket.label,
+    ...analyticsStorageRows(
+      'Dung lượng theo phân loại',
+      summary.storage.byClassification,
+      'Phân loại',
+      (bucket) => analyticsClassificationLabels[bucket.key] ?? bucket.label,
     ),
     '',
-    ...analyticsStorageRows('Dung lượng theo loại file', summary.storage.byFileType, 'Loại file', (bucket) =>
-      bucket.label,
+    ...analyticsStorageRows(
+      'Dung lượng theo loại file',
+      summary.storage.byFileType,
+      'Loại file',
+      (bucket) => bucket.label,
     ),
   ];
 
@@ -857,14 +883,20 @@ function analyticsWorkbookSheets(
       name: 'Theo ngay',
       rows: [
         ['Ngày', ...metricHeaders],
-        ...summary.byDay.map((bucket) => [formatAnalyticsDayLabel(bucket.label), ...metricValues(bucket)]),
+        ...summary.byDay.map((bucket) => [
+          formatAnalyticsDayLabel(bucket.label),
+          ...metricValues(bucket),
+        ]),
       ],
     },
     {
       name: 'Theo phong ban',
       rows: [
         ['Phòng ban', ...metricHeaders],
-        ...summary.byDepartment.map((bucket) => [departmentLabelFor(bucket.key), ...metricValues(bucket)]),
+        ...summary.byDepartment.map((bucket) => [
+          departmentLabelFor(bucket.key),
+          ...metricValues(bucket),
+        ]),
       ],
     },
     {
@@ -992,6 +1024,8 @@ const adminStatusFilters: Array<{ value: AdminStatusFilter; label: string }> = [
   { value: 'LOCKED', label: 'Đã khóa' },
 ];
 
+const adminUserPageSizeOptions = [10, 20, 50] as const;
+
 const adminAuditActionLabels: Record<AdminAuditEvent['action'], string> = {
   ADMIN_USER_CREATED: 'Tạo người dùng',
   ADMIN_USER_UPDATED: 'Đổi phòng ban/vai trò',
@@ -1074,7 +1108,9 @@ const defaultCreateAdminUserForm: CreateAdminUserForm = {
 };
 
 function primaryAdminRole(user: AdminUserRow): AdminRole {
-  return user.roles.find((role) => role === 'SYSTEM_ADMIN' || role === 'DEPARTMENT_ADMIN') ?? 'EMPLOYEE';
+  return (
+    user.roles.find((role) => role === 'SYSTEM_ADMIN' || role === 'DEPARTMENT_ADMIN') ?? 'EMPLOYEE'
+  );
 }
 
 const uploadClassifications: Array<{ value: DocumentClassification; label: string }> = [
@@ -1259,10 +1295,15 @@ export function NavContent({
 }) {
   const initials = toInitials(displayName);
   const storagePercent =
-    storageQuotaBytes > 0 ? Math.min(100, Math.round((storageUsedBytes / storageQuotaBytes) * 100)) : 0;
-  const storageSummary = `${formatStorageGb(storageUsedBytes)} / ${formatStorageGb(storageQuotaBytes, {
-    minimumFractionDigits: 0,
-  })} GB`;
+    storageQuotaBytes > 0
+      ? Math.min(100, Math.round((storageUsedBytes / storageQuotaBytes) * 100))
+      : 0;
+  const storageSummary = `${formatStorageGb(storageUsedBytes)} / ${formatStorageGb(
+    storageQuotaBytes,
+    {
+      minimumFractionDigits: 0,
+    },
+  )} GB`;
 
   return (
     <>
@@ -1304,46 +1345,46 @@ export function NavContent({
             <p className="nav-eyebrow nav-eyebrow--admin">Hệ thống</p>
             <ul className="nav-list">
               {canManageSystem && (
-              <li>
-                <button
-                  className={activeView === 'ADMIN' ? 'nav-link is-active' : 'nav-link'}
-                  onClick={() => {
-                    onViewChange?.('ADMIN');
-                    onNavigate?.();
-                  }}
-                >
-                  <Settings size={18} strokeWidth={1.7} />
-                  <span>Quản trị</span>
-                </button>
-              </li>
+                <li>
+                  <button
+                    className={activeView === 'ADMIN' ? 'nav-link is-active' : 'nav-link'}
+                    onClick={() => {
+                      onViewChange?.('ADMIN');
+                      onNavigate?.();
+                    }}
+                  >
+                    <Settings size={18} strokeWidth={1.7} />
+                    <span>Quản trị</span>
+                  </button>
+                </li>
               )}
               {canViewAnalytics && (
-              <li>
-                <button
-                  className={activeView === 'ANALYTICS' ? 'nav-link is-active' : 'nav-link'}
-                  onClick={() => {
-                    onViewChange?.('ANALYTICS');
-                    onNavigate?.();
-                  }}
-                >
-                  <BarChart3 size={18} strokeWidth={1.7} />
-                  <span>Phân tích</span>
-                </button>
-              </li>
+                <li>
+                  <button
+                    className={activeView === 'ANALYTICS' ? 'nav-link is-active' : 'nav-link'}
+                    onClick={() => {
+                      onViewChange?.('ANALYTICS');
+                      onNavigate?.();
+                    }}
+                  >
+                    <BarChart3 size={18} strokeWidth={1.7} />
+                    <span>Phân tích</span>
+                  </button>
+                </li>
               )}
               {canManageSystem && (
-              <li>
-                <button
-                  className={activeView === 'ADMIN_AUDIT' ? 'nav-link is-active' : 'nav-link'}
-                  onClick={() => {
-                    onViewChange?.('ADMIN_AUDIT');
-                    onNavigate?.();
-                  }}
-                >
-                  <History size={18} strokeWidth={1.7} />
-                  <span>Lịch sử quản trị</span>
-                </button>
-              </li>
+                <li>
+                  <button
+                    className={activeView === 'ADMIN_AUDIT' ? 'nav-link is-active' : 'nav-link'}
+                    onClick={() => {
+                      onViewChange?.('ADMIN_AUDIT');
+                      onNavigate?.();
+                    }}
+                  >
+                    <History size={18} strokeWidth={1.7} />
+                    <span>Lịch sử quản trị</span>
+                  </button>
+                </li>
               )}
             </ul>
           </>
@@ -1420,9 +1461,12 @@ export function App() {
   const [adminDepartmentFilter, setAdminDepartmentFilter] = useState<'ALL' | DepartmentId>('ALL');
   const [adminRoleFilter, setAdminRoleFilter] = useState<AdminRoleFilter>('ALL');
   const [adminStatusFilter, setAdminStatusFilter] = useState<AdminStatusFilter>('ALL');
+  const [adminUserPage, setAdminUserPage] = useState(1);
+  const [adminUserPageSize, setAdminUserPageSize] = useState<AdminUserPageSize>(10);
   const [createUserOpen, setCreateUserOpen] = useState(false);
-  const [createUserForm, setCreateUserForm] =
-    useState<CreateAdminUserForm>(defaultCreateAdminUserForm);
+  const [createUserForm, setCreateUserForm] = useState<CreateAdminUserForm>(
+    defaultCreateAdminUserForm,
+  );
   const [createUserSubmitting, setCreateUserSubmitting] = useState(false);
   const [createUserError, setCreateUserError] = useState('');
   const [createUserMessage, setCreateUserMessage] = useState('');
@@ -1456,8 +1500,9 @@ export function App() {
   const [analyticsDays, setAnalyticsDays] = useState<AnalyticsDaysFilter>(7);
   const [analyticsDepartmentId, setAnalyticsDepartmentId] = useState('');
   const [analyticsClassification, setAnalyticsClassification] = useState('');
-  const [analyticsDrilldown, setAnalyticsDrilldown] =
-    useState<AnalyticsDrilldownSelection | null>(null);
+  const [analyticsDrilldown, setAnalyticsDrilldown] = useState<AnalyticsDrilldownSelection | null>(
+    null,
+  );
   const [analyticsEvents, setAnalyticsEvents] = useState<AnalyticsEventDetail[]>([]);
   const [analyticsEventsLoading, setAnalyticsEventsLoading] = useState(false);
   const [analyticsEventsError, setAnalyticsEventsError] = useState('');
@@ -1559,9 +1604,9 @@ export function App() {
               ? 'Lịch sử quản trị'
               : isAnalyticsView
                 ? 'Phân tích hệ thống'
-          : isDepartmentView
-            ? `Tài liệu phòng ${selectedDepartmentLabel}`
-          : 'Tất cả tài liệu';
+                : isDepartmentView
+                  ? `Tài liệu phòng ${selectedDepartmentLabel}`
+                  : 'Tất cả tài liệu';
   const pageDescription = isOverviewView
     ? 'Phiên bản, quyền truy cập và trạng thái kiểm tra được tập trung tại một nơi.'
     : isSharedView
@@ -1576,9 +1621,9 @@ export function App() {
               ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
               : isAnalyticsView
                 ? 'Theo dõi xu hướng upload, tải xuống, chia sẻ và kiểm tra an toàn.'
-          : isDepartmentView
-            ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
-          : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
+                : isDepartmentView
+                  ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
+                  : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
   const analyticsSecuritySignals = analyticsSummary
     ? getAnalyticsSecuritySignals(analyticsSummary)
     : null;
@@ -1590,7 +1635,7 @@ export function App() {
       ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
-      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      ? (analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification)
       : 'Tất cả phân loại';
     return `${daysLabel} · ${departmentLabel} · ${classificationLabel}`;
   }, [analyticsClassification, analyticsDays, effectiveAnalyticsDepartmentId]);
@@ -1600,9 +1645,9 @@ export function App() {
         ? documentSummaries.filter((document) => isSharedDocument(document, departmentId))
         : isBookmarkedView
           ? documentSummaries.filter((document) => bookmarkedDocumentIds.has(document.documentId))
-        : isDepartmentView && selectedDepartmentId
-          ? documentSummaries.filter((document) => document.departmentId === selectedDepartmentId)
-        : documentSummaries,
+          : isDepartmentView && selectedDepartmentId
+            ? documentSummaries.filter((document) => document.departmentId === selectedDepartmentId)
+            : documentSummaries,
     [
       bookmarkedDocumentIds,
       departmentId,
@@ -1613,7 +1658,10 @@ export function App() {
       selectedDepartmentId,
     ],
   );
-  const documents = useMemo(() => viewDocumentSummaries.map(toDocumentItem), [viewDocumentSummaries]);
+  const documents = useMemo(
+    () => viewDocumentSummaries.map(toDocumentItem),
+    [viewDocumentSummaries],
+  );
   const processingCount = documentSummaries.filter((document) =>
     hasProcessingDocuments([document]),
   ).length;
@@ -1638,7 +1686,12 @@ export function App() {
     return adminUsers.filter(
       (user) =>
         (!normalized ||
-          [user.name, user.email, user.departmentId, ...user.roles.map((role) => adminRoleLabels[role])]
+          [
+            user.name,
+            user.email,
+            user.departmentId,
+            ...user.roles.map((role) => adminRoleLabels[role]),
+          ]
             .join(' ')
             .toLocaleLowerCase('vi')
             .includes(normalized)) &&
@@ -1648,6 +1701,18 @@ export function App() {
           (adminStatusFilter === 'ACTIVE' ? user.enabled : !user.enabled)),
     );
   }, [adminDepartmentFilter, adminQuery, adminRoleFilter, adminStatusFilter, adminUsers]);
+  const totalAdminUserPages = Math.max(1, Math.ceil(filteredAdminUsers.length / adminUserPageSize));
+  const adminUserPageStart =
+    filteredAdminUsers.length === 0 ? 0 : (adminUserPage - 1) * adminUserPageSize;
+  const adminUserPageEnd = Math.min(adminUserPage * adminUserPageSize, filteredAdminUsers.length);
+  const paginatedAdminUsers = useMemo(
+    () =>
+      filteredAdminUsers.slice(
+        (adminUserPage - 1) * adminUserPageSize,
+        adminUserPage * adminUserPageSize,
+      ),
+    [adminUserPage, adminUserPageSize, filteredAdminUsers],
+  );
   const adminStats = useMemo(
     () => ({
       total: adminUsers.length,
@@ -1738,41 +1803,44 @@ export function App() {
     }
   }, [canManageSystem]);
 
-  const refreshAdminAuditEvents = useCallback(async (cursor?: string): Promise<void> => {
-    if (!canManageSystem) {
-      setAdminAuditEvents([]);
-      setAdminAuditError('');
-      setAdminAuditCursor(undefined);
-      setAdminAuditNextCursor(undefined);
-      setAdminAuditCursorStack([]);
-      return;
-    }
+  const refreshAdminAuditEvents = useCallback(
+    async (cursor?: string): Promise<void> => {
+      if (!canManageSystem) {
+        setAdminAuditEvents([]);
+        setAdminAuditError('');
+        setAdminAuditCursor(undefined);
+        setAdminAuditNextCursor(undefined);
+        setAdminAuditCursorStack([]);
+        return;
+      }
 
-    setAdminAuditLoading(true);
-    const requestSeq = ++adminAuditRequestSeqRef.current;
-    try {
-      const input: ListAdminAuditEventsInput = {
-        limit: adminAuditPageSize,
-      };
-      if (cursor) input.cursor = cursor;
-      const normalizedQuery = debouncedAdminAuditQuery.trim();
-      if (normalizedQuery) input.query = normalizedQuery;
-      if (adminAuditActionFilter !== 'ALL') input.action = adminAuditActionFilter;
-      if (adminAuditOutcomeFilter !== 'ALL') input.outcome = adminAuditOutcomeFilter;
+      setAdminAuditLoading(true);
+      const requestSeq = ++adminAuditRequestSeqRef.current;
+      try {
+        const input: ListAdminAuditEventsInput = {
+          limit: adminAuditPageSize,
+        };
+        if (cursor) input.cursor = cursor;
+        const normalizedQuery = debouncedAdminAuditQuery.trim();
+        if (normalizedQuery) input.query = normalizedQuery;
+        if (adminAuditActionFilter !== 'ALL') input.action = adminAuditActionFilter;
+        if (adminAuditOutcomeFilter !== 'ALL') input.outcome = adminAuditOutcomeFilter;
 
-      const response = await listAdminAuditEvents(input);
-      if (requestSeq !== adminAuditRequestSeqRef.current) return;
-      setAdminAuditEvents(response.items);
-      setAdminAuditCursor(cursor);
-      setAdminAuditNextCursor(response.nextCursor);
-      setAdminAuditError('');
-    } catch {
-      if (requestSeq !== adminAuditRequestSeqRef.current) return;
-      setAdminAuditError('Không thể tải lịch sử quản trị. Vui lòng thử lại.');
-    } finally {
-      if (requestSeq === adminAuditRequestSeqRef.current) setAdminAuditLoading(false);
-    }
-  }, [adminAuditActionFilter, adminAuditOutcomeFilter, canManageSystem, debouncedAdminAuditQuery]);
+        const response = await listAdminAuditEvents(input);
+        if (requestSeq !== adminAuditRequestSeqRef.current) return;
+        setAdminAuditEvents(response.items);
+        setAdminAuditCursor(cursor);
+        setAdminAuditNextCursor(response.nextCursor);
+        setAdminAuditError('');
+      } catch {
+        if (requestSeq !== adminAuditRequestSeqRef.current) return;
+        setAdminAuditError('Không thể tải lịch sử quản trị. Vui lòng thử lại.');
+      } finally {
+        if (requestSeq === adminAuditRequestSeqRef.current) setAdminAuditLoading(false);
+      }
+    },
+    [adminAuditActionFilter, adminAuditOutcomeFilter, canManageSystem, debouncedAdminAuditQuery],
+  );
 
   const refreshAnalyticsSummary = useCallback(async (): Promise<void> => {
     if (!canViewAnalytics) {
@@ -1799,12 +1867,7 @@ export function App() {
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [
-    analyticsClassification,
-    analyticsDays,
-    canViewAnalytics,
-    effectiveAnalyticsDepartmentId,
-  ]);
+  }, [analyticsClassification, analyticsDays, canViewAnalytics, effectiveAnalyticsDepartmentId]);
 
   const exportAnalyticsSummary = useCallback((): void => {
     if (!analyticsSummary) return;
@@ -1815,7 +1878,7 @@ export function App() {
       ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
-      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      ? (analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification)
       : 'Tất cả phân loại';
     const csv = buildAnalyticsCsv(analyticsSummary, {
       daysLabel,
@@ -1835,7 +1898,7 @@ export function App() {
       ? departmentLabelFor(effectiveAnalyticsDepartmentId)
       : 'Tất cả phòng ban';
     const classificationLabel = analyticsClassification
-      ? analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification
+      ? (analyticsClassificationLabels[analyticsClassification] ?? analyticsClassification)
       : 'Tất cả phân loại';
     const workbook = buildAnalyticsWorkbookBytes(analyticsSummary, {
       daysLabel,
@@ -1849,7 +1912,9 @@ export function App() {
   const openAnalyticsMetricDrilldown = useCallback(
     (key: AnalyticsDrilldownMetricKey): void => {
       if (!analyticsSummary) return;
-      setAnalyticsDrilldown(analyticsMetricDrilldown(analyticsSummary, key, analyticsFilterContext));
+      setAnalyticsDrilldown(
+        analyticsMetricDrilldown(analyticsSummary, key, analyticsFilterContext),
+      );
     },
     [analyticsFilterContext, analyticsSummary],
   );
@@ -1860,6 +1925,16 @@ export function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    setAdminUserPage(1);
+  }, [adminDepartmentFilter, adminQuery, adminRoleFilter, adminStatusFilter, adminUserPageSize]);
+
+  useEffect(() => {
+    if (adminUserPage > totalAdminUserPages) {
+      setAdminUserPage(totalAdminUserPages);
+    }
+  }, [adminUserPage, totalAdminUserPages]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -2084,7 +2159,7 @@ export function App() {
       limit: 20,
     };
     const departmentId = canManageSystem
-      ? analyticsDrilldown.departmentId ?? effectiveAnalyticsDepartmentId
+      ? (analyticsDrilldown.departmentId ?? effectiveAnalyticsDepartmentId)
       : effectiveAnalyticsDepartmentId;
     const classification = analyticsDrilldown.classification ?? analyticsClassification;
     if (departmentId) filters.departmentId = departmentId;
@@ -2164,28 +2239,29 @@ export function App() {
 
   const filteredDocuments = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase('vi');
-    return documents.filter((document) =>
-      (!normalized ||
-        [
-          document.title,
-          document.department,
-          document.owner,
-          document.type,
-          document.classification,
-          accessScopeLabels[document.accessScope],
-          statusLabels[document.status],
-          document.statusReason ?? '',
-        ]
-          .join(' ')
-          .toLocaleLowerCase('vi')
-          .includes(normalized)) &&
-      (statusFilter === 'ALL' ||
-        (statusFilter === 'PROCESSING' && processingStatuses.has(document.status)) ||
-        (statusFilter === 'READY' && document.status === 'READY') ||
-        (statusFilter === 'BLOCKED' && blockedStatuses.has(document.status))) &&
-      (classificationFilter === 'ALL' ||
-        classificationLabels[classificationFilter] === document.classification) &&
-      (accessScopeFilter === 'ALL' || accessScopeFilter === document.accessScope),
+    return documents.filter(
+      (document) =>
+        (!normalized ||
+          [
+            document.title,
+            document.department,
+            document.owner,
+            document.type,
+            document.classification,
+            accessScopeLabels[document.accessScope],
+            statusLabels[document.status],
+            document.statusReason ?? '',
+          ]
+            .join(' ')
+            .toLocaleLowerCase('vi')
+            .includes(normalized)) &&
+        (statusFilter === 'ALL' ||
+          (statusFilter === 'PROCESSING' && processingStatuses.has(document.status)) ||
+          (statusFilter === 'READY' && document.status === 'READY') ||
+          (statusFilter === 'BLOCKED' && blockedStatuses.has(document.status))) &&
+        (classificationFilter === 'ALL' ||
+          classificationLabels[classificationFilter] === document.classification) &&
+        (accessScopeFilter === 'ALL' || accessScopeFilter === document.accessScope),
     );
   }, [accessScopeFilter, classificationFilter, documents, query, statusFilter]);
 
@@ -2466,9 +2542,7 @@ export function App() {
       setShareReviewMessage('Đã duyệt yêu cầu chia sẻ.');
     } catch (err) {
       setShareRequestsError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể duyệt yêu cầu chia sẻ. Vui lòng thử lại.',
+        err instanceof Error ? err.message : 'Không thể duyệt yêu cầu chia sẻ. Vui lòng thử lại.',
       );
     } finally {
       setReviewingShareRequestId(null);
@@ -2626,9 +2700,7 @@ export function App() {
       closeRejectShareRequest();
     } catch (err) {
       setShareRequestsError(
-        err instanceof Error
-          ? err.message
-          : 'Không thể từ chối yêu cầu chia sẻ. Vui lòng thử lại.',
+        err instanceof Error ? err.message : 'Không thể từ chối yêu cầu chia sẻ. Vui lòng thử lại.',
       );
     } finally {
       setReviewingShareRequestId(null);
@@ -2929,8 +3001,8 @@ export function App() {
               <div className="admin-placeholder-note">
                 <ShieldCheck size={17} />
                 <span>
-                  Dữ liệu người dùng được đọc trực tiếp từ AWS Cognito. Đổi vai trò, khóa/mở khóa
-                  và reset mật khẩu được xử lý qua API quản trị.
+                  Dữ liệu người dùng được đọc trực tiếp từ AWS Cognito. Đổi vai trò, khóa/mở khóa và
+                  reset mật khẩu được xử lý qua API quản trị.
                 </span>
               </div>
               <div className="admin-token-note">
@@ -3021,6 +3093,21 @@ export function App() {
                     ))}
                   </select>
                 </label>
+                <label>
+                  <span>Số dòng</span>
+                  <select
+                    value={adminUserPageSize}
+                    onChange={(event) =>
+                      setAdminUserPageSize(Number(event.target.value) as AdminUserPageSize)
+                    }
+                  >
+                    {adminUserPageSizeOptions.map((size) => (
+                      <option key={size} value={size}>
+                        {size} người dùng
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               <div className="admin-user-table" role="table" aria-label="Danh sách người dùng">
@@ -3031,7 +3118,7 @@ export function App() {
                   <span role="columnheader">Trạng thái</span>
                   <span role="columnheader">Thao tác</span>
                 </div>
-                {filteredAdminUsers.map((user) => (
+                {paginatedAdminUsers.map((user) => (
                   <div className="admin-user-row" role="row" key={user.id}>
                     <div className="admin-user-identity" role="cell">
                       <strong>{user.name}</strong>
@@ -3106,11 +3193,48 @@ export function App() {
                   </div>
                 )}
               </div>
+              {!adminUsersLoading && filteredAdminUsers.length > 0 && (
+                <div
+                  className="document-pagination admin-user-pagination"
+                  aria-label="Phân trang người dùng"
+                >
+                  <p>
+                    Đang xem {adminUserPageStart + 1}-{adminUserPageEnd} trong{' '}
+                    {filteredAdminUsers.length} người dùng
+                  </p>
+                  <div>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      disabled={adminUserPage <= 1}
+                      onClick={() => setAdminUserPage((page) => Math.max(1, page - 1))}
+                    >
+                      Trước
+                    </button>
+                    <span>
+                      Trang {adminUserPage} / {totalAdminUserPages}
+                    </span>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      disabled={adminUserPage >= totalAdminUserPages}
+                      onClick={() =>
+                        setAdminUserPage((page) => Math.min(totalAdminUserPages, page + 1))
+                      }
+                    >
+                      Sau
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
           {isAdminAuditView && canManageSystem && (
-            <section className="admin-panel admin-audit-panel" aria-labelledby="admin-audit-heading">
+            <section
+              className="admin-panel admin-audit-panel"
+              aria-labelledby="admin-audit-heading"
+            >
               <div className="admin-toolbar">
                 <div>
                   <p className="section-kicker">Audit quản trị</p>
@@ -3217,7 +3341,10 @@ export function App() {
                       <strong>{event.targetEmail}</strong>
                       {(event.targetDepartmentId || event.targetRoles?.length) && (
                         <small>
-                          {[event.targetDepartmentId, event.targetRoles?.map((role) => adminRoleLabels[role]).join(', ')]
+                          {[
+                            event.targetDepartmentId,
+                            event.targetRoles?.map((role) => adminRoleLabels[role]).join(', '),
+                          ]
                             .filter(Boolean)
                             .join(' · ')}
                         </small>
@@ -3247,7 +3374,9 @@ export function App() {
 
               {displayedAdminAuditEvents.length > 0 && (
                 <div className="document-pagination" aria-label="Phân trang lịch sử quản trị">
-                  <p>Đang xem {displayedAdminAuditEvents.length} thao tác trên trang {adminAuditPage}</p>
+                  <p>
+                    Đang xem {displayedAdminAuditEvents.length} thao tác trên trang {adminAuditPage}
+                  </p>
                   <div>
                     <button
                       className="quiet-button"
@@ -3521,7 +3650,11 @@ export function App() {
                             <span role="columnheader">Ghi chú</span>
                           </div>
                           {analyticsDrilldown.rows.map((row) => (
-                            <div className="analytics-row" role="row" key={`${row.label}-${row.note ?? ''}`}>
+                            <div
+                              className="analytics-row"
+                              role="row"
+                              key={`${row.label}-${row.note ?? ''}`}
+                            >
                               <span role="cell">{row.label}</span>
                               <span role="cell">{row.value}</span>
                               <span role="cell">{row.note ?? 'Tổng hợp'}</span>
@@ -3544,46 +3677,58 @@ export function App() {
                             {analyticsEventsError}
                           </p>
                         )}
-                        {!analyticsEventsLoading && !analyticsEventsError && analyticsEvents.length === 0 && (
-                          <p className="document-view-context">
-                            Chưa có event chi tiết phù hợp với bộ lọc này.
-                          </p>
-                        )}
-                        {!analyticsEventsLoading && !analyticsEventsError && analyticsEvents.length > 0 && (
-                          <div
-                            className="analytics-table analytics-table--events"
-                            role="table"
-                            aria-label="Event phân tích gần nhất"
-                          >
-                            <div className="analytics-row analytics-row--header" role="row">
-                              <span role="columnheader">Thời gian</span>
-                              <span role="columnheader">Event</span>
-                              <span role="columnheader">Người thao tác</span>
-                              <span role="columnheader">Tài liệu</span>
-                              <span role="columnheader">Kết quả</span>
-                            </div>
-                            {analyticsEvents.map((event) => (
-                              <div className="analytics-row" role="row" key={event.eventId}>
-                                <span role="cell">{formatUpdatedAt(event.occurredAt)}</span>
-                                <span role="cell">{analyticsEventTypeLabel(event.eventType)}</span>
-                                <span role="cell">
-                                  {event.actorEmail ?? event.actorId ?? 'Hệ thống'}
-                                  {event.actorDepartmentId ? ` · ${departmentLabelFor(event.actorDepartmentId)}` : ''}
-                                </span>
-                                <span role="cell">
-                                  {event.documentId ?? 'Không gắn tài liệu'}
-                                  {event.documentDepartmentId
-                                    ? ` · ${departmentLabelFor(event.documentDepartmentId)}`
-                                    : ''}
-                                </span>
-                                <span role="cell">
-                                  {analyticsOutcomeLabel(event.outcome)}
-                                  {event.reason ? ` · ${event.reason}` : event.status ? ` · ${event.status}` : ''}
-                                </span>
+                        {!analyticsEventsLoading &&
+                          !analyticsEventsError &&
+                          analyticsEvents.length === 0 && (
+                            <p className="document-view-context">
+                              Chưa có event chi tiết phù hợp với bộ lọc này.
+                            </p>
+                          )}
+                        {!analyticsEventsLoading &&
+                          !analyticsEventsError &&
+                          analyticsEvents.length > 0 && (
+                            <div
+                              className="analytics-table analytics-table--events"
+                              role="table"
+                              aria-label="Event phân tích gần nhất"
+                            >
+                              <div className="analytics-row analytics-row--header" role="row">
+                                <span role="columnheader">Thời gian</span>
+                                <span role="columnheader">Event</span>
+                                <span role="columnheader">Người thao tác</span>
+                                <span role="columnheader">Tài liệu</span>
+                                <span role="columnheader">Kết quả</span>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                              {analyticsEvents.map((event) => (
+                                <div className="analytics-row" role="row" key={event.eventId}>
+                                  <span role="cell">{formatUpdatedAt(event.occurredAt)}</span>
+                                  <span role="cell">
+                                    {analyticsEventTypeLabel(event.eventType)}
+                                  </span>
+                                  <span role="cell">
+                                    {event.actorEmail ?? event.actorId ?? 'Hệ thống'}
+                                    {event.actorDepartmentId
+                                      ? ` · ${departmentLabelFor(event.actorDepartmentId)}`
+                                      : ''}
+                                  </span>
+                                  <span role="cell">
+                                    {event.documentId ?? 'Không gắn tài liệu'}
+                                    {event.documentDepartmentId
+                                      ? ` · ${departmentLabelFor(event.documentDepartmentId)}`
+                                      : ''}
+                                  </span>
+                                  <span role="cell">
+                                    {analyticsOutcomeLabel(event.outcome)}
+                                    {event.reason
+                                      ? ` · ${event.reason}`
+                                      : event.status
+                                        ? ` · ${event.status}`
+                                        : ''}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                       </div>
                     </section>
                   )}
@@ -3591,7 +3736,9 @@ export function App() {
                   {analyticsSecuritySignals && (
                     <section
                       className={`analytics-security-panel ${
-                        analyticsSecuritySignals.total > 0 ? 'analytics-security-panel--warning' : ''
+                        analyticsSecuritySignals.total > 0
+                          ? 'analytics-security-panel--warning'
+                          : ''
                       }`}
                       aria-labelledby="analytics-security-heading"
                     >
@@ -3700,7 +3847,10 @@ export function App() {
                     )}
                   </section>
 
-                  <section className="analytics-storage-panel" aria-labelledby="analytics-storage-heading">
+                  <section
+                    className="analytics-storage-panel"
+                    aria-labelledby="analytics-storage-heading"
+                  >
                     <div className="analytics-security-heading">
                       <div>
                         <p className="section-kicker">Dung lượng</p>
@@ -3716,25 +3866,35 @@ export function App() {
                     <div className="analytics-storage-grid">
                       <div className="analytics-storage-card analytics-storage-card--total">
                         <span>Tổng dung lượng</span>
-                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.sizeBytes)}</strong>
+                        <strong>
+                          {formatAnalyticsStorageSize(analyticsSummary.storage.sizeBytes)}
+                        </strong>
                         <small>{analyticsSummary.storage.documentCount} tài liệu</small>
                       </div>
                       <div className="analytics-storage-card">
                         <span>Sẵn sàng</span>
-                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.readySizeBytes)}</strong>
+                        <strong>
+                          {formatAnalyticsStorageSize(analyticsSummary.storage.readySizeBytes)}
+                        </strong>
                         <small>{analyticsSummary.storage.readyCount} tài liệu</small>
                       </div>
                       <div className="analytics-storage-card">
                         <span>Bị từ chối</span>
-                        <strong>{formatAnalyticsStorageSize(analyticsSummary.storage.rejectedSizeBytes)}</strong>
+                        <strong>
+                          {formatAnalyticsStorageSize(analyticsSummary.storage.rejectedSizeBytes)}
+                        </strong>
                         <small>{analyticsSummary.storage.rejectedCount} tài liệu</small>
                       </div>
                       <div className="analytics-storage-card">
                         <span>Loại file lớn nhất</span>
-                        <strong>{analyticsSummary.storage.byFileType[0]?.label ?? 'Chưa có'}</strong>
+                        <strong>
+                          {analyticsSummary.storage.byFileType[0]?.label ?? 'Chưa có'}
+                        </strong>
                         <small>
                           {analyticsSummary.storage.byFileType[0]
-                            ? formatAnalyticsStorageSize(analyticsSummary.storage.byFileType[0].sizeBytes)
+                            ? formatAnalyticsStorageSize(
+                                analyticsSummary.storage.byFileType[0].sizeBytes,
+                              )
                             : '0 KB'}
                         </small>
                       </div>
@@ -3743,7 +3903,9 @@ export function App() {
                       <div>
                         <h4>Theo phòng ban</h4>
                         {analyticsSummary.storage.byDepartment.length === 0 ? (
-                          <p className="document-view-context">Chưa có dữ liệu dung lượng phòng ban.</p>
+                          <p className="document-view-context">
+                            Chưa có dữ liệu dung lượng phòng ban.
+                          </p>
                         ) : (
                           <div className="analytics-storage-list">
                             {analyticsSummary.storage.byDepartment.map((bucket) => (
@@ -3759,12 +3921,16 @@ export function App() {
                       <div>
                         <h4>Theo phân loại</h4>
                         {analyticsSummary.storage.byClassification.length === 0 ? (
-                          <p className="document-view-context">Chưa có dữ liệu dung lượng phân loại.</p>
+                          <p className="document-view-context">
+                            Chưa có dữ liệu dung lượng phân loại.
+                          </p>
                         ) : (
                           <div className="analytics-storage-list">
                             {analyticsSummary.storage.byClassification.map((bucket) => (
                               <div className="analytics-storage-list-row" key={bucket.key}>
-                                <span>{analyticsClassificationLabels[bucket.key] ?? bucket.label}</span>
+                                <span>
+                                  {analyticsClassificationLabels[bucket.key] ?? bucket.label}
+                                </span>
                                 <strong>{formatAnalyticsStorageSize(bucket.sizeBytes)}</strong>
                                 <small>{bucket.documentCount} tài liệu</small>
                               </div>
@@ -3775,7 +3941,10 @@ export function App() {
                     </div>
                   </section>
 
-                  <section className="analytics-storage-panel" aria-labelledby="analytics-actor-heading">
+                  <section
+                    className="analytics-storage-panel"
+                    aria-labelledby="analytics-actor-heading"
+                  >
                     <div className="analytics-security-heading">
                       <div>
                         <p className="section-kicker">Người dùng</p>
@@ -3789,7 +3958,8 @@ export function App() {
                       </span>
                     </div>
                     <p className="document-view-context">
-                      Xếp hạng theo tổng số thao tác upload, xử lý, tải xuống và chia sẻ trong bộ lọc hiện tại.
+                      Xếp hạng theo tổng số thao tác upload, xử lý, tải xuống và chia sẻ trong bộ
+                      lọc hiện tại.
                     </p>
                     {analyticsSummary.byActor.length === 0 ? (
                       <div className="empty-state">
@@ -3817,7 +3987,9 @@ export function App() {
                               <button
                                 className="analytics-cell-button"
                                 type="button"
-                                onClick={() => openAnalyticsBucketDrilldown(analyticsActorDrilldown(bucket))}
+                                onClick={() =>
+                                  openAnalyticsBucketDrilldown(analyticsActorDrilldown(bucket))
+                                }
                               >
                                 {analyticsActorLabel(bucket)}
                               </button>
@@ -3831,9 +4003,7 @@ export function App() {
                             <span role="cell">{bucket.uploadIntentCreated}</span>
                             <span role="cell">{bucket.downloadRequested}</span>
                             <span role="cell">
-                              {bucket.shareRequested +
-                                bucket.shareGranted +
-                                bucket.shareApproved}
+                              {bucket.shareRequested + bucket.shareGranted + bucket.shareApproved}
                             </span>
                           </div>
                         ))}
@@ -3930,9 +4100,7 @@ export function App() {
                               <span role="cell">{bucket.ready}</span>
                               <span role="cell">{bucket.downloadRequested}</span>
                               <span role="cell">
-                                {bucket.shareRequested +
-                                  bucket.shareGranted +
-                                  bucket.shareApproved}
+                                {bucket.shareRequested + bucket.shareGranted + bucket.shareApproved}
                               </span>
                             </div>
                           ))}
@@ -4111,11 +4279,7 @@ export function App() {
                   </p>
                 )}
                 <div className="share-modal-actions">
-                  <button
-                    className="primary-action"
-                    type="submit"
-                    disabled={createUserSubmitting}
-                  >
+                  <button className="primary-action" type="submit" disabled={createUserSubmitting}>
                     <FilePlus2 size={18} />
                     {createUserSubmitting ? 'Đang tạo...' : 'Tạo người dùng'}
                   </button>
@@ -4250,7 +4414,10 @@ export function App() {
                 <div className="admin-create-user-grid">
                   <label>
                     <span>Người dùng</span>
-                    <input value={`${resetPasswordUser.name} · ${resetPasswordUser.email}`} disabled />
+                    <input
+                      value={`${resetPasswordUser.name} · ${resetPasswordUser.email}`}
+                      disabled
+                    />
                   </label>
                   <label>
                     <span>Mật khẩu mới</span>
@@ -4287,651 +4454,674 @@ export function App() {
           )}
 
           {isOverviewView && (
-          <div className="attention-strip">
-            <div className="attention-number">
-              <span>{String(processingCount).padStart(2, '0')}</span>
-              <small>tài liệu đang xử lý</small>
+            <div className="attention-strip">
+              <div className="attention-number">
+                <span>{String(processingCount).padStart(2, '0')}</span>
+                <small>tài liệu đang xử lý</small>
+              </div>
+              <div className="attention-item">
+                <ShieldCheck size={20} />
+                <span>
+                  <strong>{processingCount} tài liệu đang kiểm tra</strong>
+                  <small>Thường hoàn tất trong dưới 2 phút</small>
+                </span>
+              </div>
+              <div className="attention-item">
+                <FileClock size={20} />
+                <span>
+                  <strong>{shareRequests.length} yêu cầu chia sẻ</strong>
+                  <small>Đang chờ bạn phản hồi</small>
+                </span>
+              </div>
+              <button className="text-action">
+                Xem hàng đợi
+                <ChevronRight size={16} />
+              </button>
             </div>
-            <div className="attention-item">
-              <ShieldCheck size={20} />
-              <span>
-                <strong>{processingCount} tài liệu đang kiểm tra</strong>
-                <small>Thường hoàn tất trong dưới 2 phút</small>
-              </span>
-            </div>
-            <div className="attention-item">
-              <FileClock size={20} />
-              <span>
-                <strong>{shareRequests.length} yêu cầu chia sẻ</strong>
-                <small>Đang chờ bạn phản hồi</small>
-              </span>
-            </div>
-            <button className="text-action">
-              Xem hàng đợi
-              <ChevronRight size={16} />
-            </button>
-          </div>
           )}
 
           {!isAdminView && !isAdminAuditView && !isAnalyticsView && (
-          <div className={isOverviewView ? 'content-grid' : 'content-grid content-grid--single'}>
-            <section className="document-panel" aria-labelledby="recent-heading">
-              <div className="panel-heading">
-                <div>
-                  <p className="section-kicker">
-                    {isOverviewView
-                      ? 'Sổ cập nhật'
-                      : isSharedView
-                        ? 'Phạm vi chia sẻ'
-                        : isRecentView
-                          ? 'Dòng thời gian'
-                          : isBookmarkedView
-                            ? 'Lối tắt'
-                            : isDepartmentView
-                              ? 'Phòng ban'
-                          : 'Kho tài liệu'}
-                  </p>
-                  <h2 id="recent-heading">
-                    {isOverviewView
-                      ? 'Tài liệu gần đây'
-                      : isSharedView
-                        ? 'Tài liệu được chia sẻ'
-                        : isRecentView
-                          ? 'Tài liệu cập nhật gần đây'
-                          : isBookmarkedView
-                            ? 'Tài liệu đã đánh dấu'
-                            : isDepartmentView
-                              ? 'Danh sách tài liệu phòng ban'
-                        : 'Tất cả tài liệu'}
-                  </h2>
-                </div>
-                <div className="panel-tools">
-                  <button
-                    className="quiet-button"
-                    type="button"
-                    onClick={() => void refreshDocuments(true)}
-                    disabled={documentsLoading}
-                  >
-                    <RefreshCw size={16} />
-                    {documentsLoading ? 'Đang cập nhật' : 'Làm mới'}
-                  </button>
-                  <button
-                    className="quiet-button"
-                    type="button"
-                    onClick={() => {
-                      resetDocumentFilters();
-                      handleViewChange('ALL_DOCUMENTS');
-                    }}
-                  >
-                    Xem tất cả
-                  </button>
-                </div>
-              </div>
-
-              <p className="document-refresh-status" aria-live="polite">
-                {lastDocumentsUpdatedAt
-                  ? `Cập nhật lần cuối ${formatRefreshTime(lastDocumentsUpdatedAt)}`
-                  : 'Đang chờ dữ liệu mới nhất'}
-              </p>
-
-              <div className="document-filters" aria-label="Bộ lọc tài liệu">
-                <label>
-                  <span>Trạng thái</span>
-                  <select
-                    value={statusFilter}
-                    onChange={(event) => setStatusFilter(event.target.value as DocumentStatusFilter)}
-                  >
-                    {documentStatusFilters.map((filter) => (
-                      <option key={filter.value} value={filter.value}>
-                        {filter.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Phân loại</span>
-                  <select
-                    value={classificationFilter}
-                    onChange={(event) =>
-                      setClassificationFilter(event.target.value as DocumentClassificationFilter)
-                    }
-                  >
-                    {documentClassificationFilters.map((filter) => (
-                      <option key={filter.value} value={filter.value}>
-                        {filter.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Phạm vi</span>
-                  <select
-                    value={accessScopeFilter}
-                    onChange={(event) =>
-                      setAccessScopeFilter(event.target.value as DocumentAccessScopeFilter)
-                    }
-                  >
-                    {documentAccessScopeFilters.map((filter) => (
-                      <option key={filter.value} value={filter.value}>
-                        {filter.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Sắp xếp</span>
-                  <select
-                    value={documentSort}
-                    onChange={(event) => setDocumentSort(event.target.value as DocumentSort)}
-                  >
-                    {documentSortOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Số dòng</span>
-                  <select
-                    value={pageSize}
-                    onChange={(event) =>
-                      setPageSize(Number(event.target.value) as typeof pageSize)
-                    }
-                  >
-                    {documentPageSizeOptions.map((option) => (
-                      <option key={option} value={option}>
-                        {option} tài liệu
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  className="quiet-button"
-                  type="button"
-                  onClick={resetDocumentFilters}
-                  disabled={!filtersActive}
-                >
-                  Xóa lọc
-                </button>
-              </div>
-
-              <p className="document-view-context">{documentViewContext}</p>
-
-              {selectedDocumentIds.size > 0 && (
-                <div className="bulk-action-bar" role="status" aria-live="polite">
-                  <span>Đã chọn {selectedDocumentIds.size} tài liệu</span>
+            <div className={isOverviewView ? 'content-grid' : 'content-grid content-grid--single'}>
+              <section className="document-panel" aria-labelledby="recent-heading">
+                <div className="panel-heading">
                   <div>
-                    <button className="quiet-button" type="button" onClick={clearDocumentSelection}>
-                      Bỏ chọn
+                    <p className="section-kicker">
+                      {isOverviewView
+                        ? 'Sổ cập nhật'
+                        : isSharedView
+                          ? 'Phạm vi chia sẻ'
+                          : isRecentView
+                            ? 'Dòng thời gian'
+                            : isBookmarkedView
+                              ? 'Lối tắt'
+                              : isDepartmentView
+                                ? 'Phòng ban'
+                                : 'Kho tài liệu'}
+                    </p>
+                    <h2 id="recent-heading">
+                      {isOverviewView
+                        ? 'Tài liệu gần đây'
+                        : isSharedView
+                          ? 'Tài liệu được chia sẻ'
+                          : isRecentView
+                            ? 'Tài liệu cập nhật gần đây'
+                            : isBookmarkedView
+                              ? 'Tài liệu đã đánh dấu'
+                              : isDepartmentView
+                                ? 'Danh sách tài liệu phòng ban'
+                                : 'Tất cả tài liệu'}
+                    </h2>
+                  </div>
+                  <div className="panel-tools">
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      onClick={() => void refreshDocuments(true)}
+                      disabled={documentsLoading}
+                    >
+                      <RefreshCw size={16} />
+                      {documentsLoading ? 'Đang cập nhật' : 'Làm mới'}
                     </button>
                     <button
                       className="quiet-button"
                       type="button"
-                      disabled={!selectedReadyDocument}
                       onClick={() => {
-                        if (selectedReadyDocument) {
-                          void handleQuickDownload(selectedReadyDocument.id);
-                        }
+                        resetDocumentFilters();
+                        handleViewChange('ALL_DOCUMENTS');
                       }}
                     >
-                      <Download size={16} />
-                      Tải xuống
+                      Xem tất cả
                     </button>
                   </div>
                 </div>
-              )}
 
-              <div className="document-header">
-                <label className="selection-checkbox selection-checkbox--header">
-                  <input
-                    type="checkbox"
-                    aria-label="Chọn tất cả tài liệu trên trang"
-                    aria-checked={currentPageSelectionState}
-                    checked={currentPageSelectionState === true}
-                    disabled={paginatedDocuments.length === 0}
-                    onChange={toggleCurrentPageSelection}
-                  />
-                  <span />
-                </label>
-                <span>Tài liệu</span>
-                <span>Người cập nhật</span>
-                <span>Phiên bản</span>
-                <span />
-              </div>
-
-              <div className="document-list">
-                {documentsError && (
-                  <p className="document-load-error" role="alert">
-                    {documentsError}
-                  </p>
-                )}
-                {downloadError && (
-                  <p className="document-load-error" role="alert">
-                    {downloadError}
-                  </p>
-                )}
-
-                {documentsLoading && documents.length === 0 && (
-                  <div className="empty-state" aria-live="polite">
-                    <FileClock size={28} />
-                    <h3>Đang tải tài liệu</h3>
-                    <p>Hệ thống đang lấy danh sách mới nhất.</p>
-                  </div>
-                )}
-
-                {paginatedDocuments.map((document) => (
-                  <article className="document-row" key={document.id}>
-                    <label className="selection-checkbox">
-                      <input
-                        type="checkbox"
-                        aria-label={`Chọn ${document.title}`}
-                        checked={selectedDocumentIds.has(document.id)}
-                        onChange={() => toggleDocumentSelection(document.id)}
-                      />
-                      <span />
-                    </label>
-                    <div className="document-identity">
-                      <FileTypeMark type={document.type} />
-                      <div>
-                        <div className="document-title-line">
-                          <h3>
-                            <button
-                              className="document-title-button"
-                              onClick={() => navigate(`/documents/${document.id}`)}
-                            >
-                              {document.title}
-                            </button>
-                          </h3>
-                        </div>
-                        <p>
-                          {document.department}
-                          <span aria-hidden="true">·</span>
-                          {document.size}
-                          <span
-                            className={`classification classification--${document.classification.replaceAll(' ', '-')}`}
-                          >
-                            {document.classification}
-                          </span>
-                          <span className="access-scope-label">
-                            {accessScopeLabels[document.accessScope]}
-                          </span>
-                        </p>
-                        {document.statusReason && (
-                          <p className="document-reason" title={document.statusReason}>
-                            {document.statusReason}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="document-owner">
-                      <strong>{document.owner}</strong>
-                      <small>{document.updated}</small>
-                    </div>
-                    <div className="version-spine">
-                      <span>v{document.version}</span>
-                      <small
-                        className={`document-status document-status--${document.status.toLowerCase()}`}
-                      >
-                        {statusLabels[document.status]}
-                      </small>
-                    </div>
-                    <div className="row-actions">
-                      <button
-                        className={
-                          bookmarkedDocumentIds.has(document.id)
-                            ? 'icon-button is-bookmarked'
-                            : 'icon-button'
-                        }
-                        aria-label={
-                          bookmarkedDocumentIds.has(document.id)
-                            ? `Bỏ đánh dấu ${document.title}`
-                            : `Đánh dấu ${document.title}`
-                        }
-                        title={
-                          bookmarkedDocumentIds.has(document.id)
-                            ? 'Bỏ đánh dấu tài liệu'
-                            : 'Đánh dấu tài liệu'
-                        }
-                        aria-pressed={bookmarkedDocumentIds.has(document.id)}
-                        onClick={() => toggleDocumentBookmark(document.id)}
-                      >
-                        <Star size={17} fill={bookmarkedDocumentIds.has(document.id) ? 'currentColor' : 'none'} />
-                      </button>
-                      <button
-                        className="icon-button"
-                        aria-label={
-                          downloadingDocumentId === document.id
-                            ? `Đang tải ${document.title}`
-                            : `Tải ${document.title}`
-                        }
-                        disabled={
-                          document.status !== 'READY' || downloadingDocumentId === document.id
-                        }
-                        title={
-                          downloadingDocumentId === document.id
-                            ? 'Đang tạo liên kết tải xuống'
-                            : document.status === 'READY'
-                            ? 'Tải tài liệu xuống'
-                            : 'Tài liệu chưa sẵn sàng để tải xuống'
-                        }
-                        onClick={() => void handleQuickDownload(document.id)}
-                      >
-                        <Download size={17} />
-                      </button>
-                      <div
-                        className="row-menu"
-                        ref={openDocumentMenuId === document.id ? documentMenuRef : undefined}
-                      >
-                        <button
-                          className="icon-button"
-                          aria-label={`Tùy chọn cho ${document.title}`}
-                          aria-expanded={openDocumentMenuId === document.id}
-                          aria-haspopup="menu"
-                          title="Mở menu thao tác tài liệu"
-                          onClick={() => toggleDocumentMenu(document.id)}
-                        >
-                        <MoreHorizontal size={18} />
-                        </button>
-                        {openDocumentMenuId === document.id && (
-                          <div className="row-action-menu" role="menu">
-                            <button
-                              type="button"
-                              role="menuitem"
-                              title="Mở trang chi tiết tài liệu"
-                              onClick={() => navigateToDocument(document.id)}
-                            >
-                              <Eye size={15} />
-                              Xem chi tiết
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              title={
-                                downloadingDocumentId === document.id
-                                  ? 'Đang tạo liên kết tải xuống'
-                                  : document.status === 'READY'
-                                    ? 'Tải tài liệu xuống'
-                                    : 'Tài liệu chưa sẵn sàng để tải xuống'
-                              }
-                              disabled={
-                                document.status !== 'READY' ||
-                                downloadingDocumentId === document.id
-                              }
-                              onClick={() => {
-                                closeDocumentMenu();
-                                void handleQuickDownload(document.id);
-                              }}
-                            >
-                              <Download size={15} />
-                              {downloadingDocumentId === document.id ? 'Đang tải' : 'Tải xuống'}
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              title={
-                                bookmarkedDocumentIds.has(document.id)
-                                  ? 'Bỏ đánh dấu tài liệu'
-                                  : 'Đánh dấu tài liệu'
-                              }
-                              onClick={() => {
-                                toggleDocumentBookmark(document.id);
-                                closeDocumentMenu();
-                              }}
-                            >
-                              <Star
-                                size={15}
-                                fill={bookmarkedDocumentIds.has(document.id) ? 'currentColor' : 'none'}
-                              />
-                              {bookmarkedDocumentIds.has(document.id) ? 'Bỏ đánh dấu' : 'Đánh dấu'}
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              title="Xem lịch sử hoạt động của tài liệu"
-                              onClick={() => navigateToDocument(document.id, '#audit-heading')}
-                            >
-                              <History size={15} />
-                              Lịch sử hoạt động
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              title="Chia sẻ tài liệu cho phòng ban khác"
-                              onClick={() => openInlineShare(document)}
-                            >
-                              <Share2 size={15} />
-                              Chia sẻ
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                ))}
-
-                {!documentsLoading && !documentsError && filteredDocuments.length === 0 && (
-                  <div className="empty-state">
-                    <Archive size={28} />
-                    <h3>{emptyStateTitle}</h3>
-                    <p>{emptyStateDescription}</p>
-                    {documents.length > 0 && filtersActive && (
-                      <button className="quiet-button" type="button" onClick={resetDocumentFilters}>
-                        Xóa lọc
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="document-pagination" aria-label="Phân trang tài liệu">
-                <p>
-                  {sortedDocuments.length === 0
-                    ? 'Không có tài liệu để hiển thị'
-                    : `Đang xem ${pageStartIndex + 1}-${pageEndIndex} trong ${sortedDocuments.length} tài liệu`}
+                <p className="document-refresh-status" aria-live="polite">
+                  {lastDocumentsUpdatedAt
+                    ? `Cập nhật lần cuối ${formatRefreshTime(lastDocumentsUpdatedAt)}`
+                    : 'Đang chờ dữ liệu mới nhất'}
                 </p>
-                <div>
+
+                <div className="document-filters" aria-label="Bộ lọc tài liệu">
+                  <label>
+                    <span>Trạng thái</span>
+                    <select
+                      value={statusFilter}
+                      onChange={(event) =>
+                        setStatusFilter(event.target.value as DocumentStatusFilter)
+                      }
+                    >
+                      {documentStatusFilters.map((filter) => (
+                        <option key={filter.value} value={filter.value}>
+                          {filter.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Phân loại</span>
+                    <select
+                      value={classificationFilter}
+                      onChange={(event) =>
+                        setClassificationFilter(event.target.value as DocumentClassificationFilter)
+                      }
+                    >
+                      {documentClassificationFilters.map((filter) => (
+                        <option key={filter.value} value={filter.value}>
+                          {filter.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Phạm vi</span>
+                    <select
+                      value={accessScopeFilter}
+                      onChange={(event) =>
+                        setAccessScopeFilter(event.target.value as DocumentAccessScopeFilter)
+                      }
+                    >
+                      {documentAccessScopeFilters.map((filter) => (
+                        <option key={filter.value} value={filter.value}>
+                          {filter.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Sắp xếp</span>
+                    <select
+                      value={documentSort}
+                      onChange={(event) => setDocumentSort(event.target.value as DocumentSort)}
+                    >
+                      {documentSortOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Số dòng</span>
+                    <select
+                      value={pageSize}
+                      onChange={(event) =>
+                        setPageSize(Number(event.target.value) as typeof pageSize)
+                      }
+                    >
+                      {documentPageSizeOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {option} tài liệu
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
                     className="quiet-button"
                     type="button"
-                    disabled={safeCurrentPage <= 1}
-                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                    onClick={resetDocumentFilters}
+                    disabled={!filtersActive}
                   >
-                    Trước
-                  </button>
-                  <span>
-                    Trang {safeCurrentPage} / {totalPages}
-                  </span>
-                  <button
-                    className="quiet-button"
-                    type="button"
-                    disabled={safeCurrentPage >= totalPages}
-                    onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
-                  >
-                    Sau
+                    Xóa lọc
                   </button>
                 </div>
-              </div>
-            </section>
 
-            {isOverviewView && (
-            <aside className="activity-panel" aria-labelledby="activity-heading">
-              {canReviewShareRequests && (
-                <section
-                  ref={shareReviewPanelRef}
-                  className="share-review-panel"
-                  aria-labelledby="share-review-heading"
-                >
-                  <div className="panel-heading panel-heading--compact">
+                <p className="document-view-context">{documentViewContext}</p>
+
+                {selectedDocumentIds.size > 0 && (
+                  <div className="bulk-action-bar" role="status" aria-live="polite">
+                    <span>Đã chọn {selectedDocumentIds.size} tài liệu</span>
                     <div>
-                      <p className="section-kicker">Duyệt chia sẻ</p>
-                      <h2 id="share-review-heading">Yêu cầu chia sẻ chờ duyệt</h2>
-                      <small>{shareRequests.length} yêu cầu đang chờ</small>
-                    </div>
-                    <Users size={19} />
-                  </div>
-
-                  <div className="share-review-filters" aria-label="Lọc yêu cầu chia sẻ">
-                    {shareRequestFilters.map((filter) => (
                       <button
-                        key={filter.value}
-                        className={
-                          shareRequestFilter === filter.value
-                            ? 'share-review-filter is-active'
-                            : 'share-review-filter'
-                        }
+                        className="quiet-button"
                         type="button"
-                        aria-pressed={shareRequestFilter === filter.value}
-                        onClick={() => setShareRequestFilter(filter.value)}
+                        onClick={clearDocumentSelection}
                       >
-                        {filter.label}
+                        Bỏ chọn
                       </button>
-                    ))}
-                  </div>
-
-                  {shareRequestsError && (
-                    <p className="document-load-error" role="alert">
-                      {shareRequestsError}
-                    </p>
-                  )}
-                  {shareReviewMessage && (
-                    <p className="share-review-message" role="status">
-                      {shareReviewMessage}
-                    </p>
-                  )}
-
-                  {shareRequests.length === 0 && !shareRequestsError ? (
-                    <p className="share-review-empty">Không có yêu cầu nào đang chờ.</p>
-                  ) : filteredShareRequests.length === 0 && !shareRequestsError ? (
-                    <p className="share-review-empty">Không có yêu cầu phù hợp bộ lọc.</p>
-                  ) : (
-                    <ul className="share-review-list">
-                      {filteredShareRequests.map((request) => (
-                        <li key={request.shareRequestId}>
-                          <div>
-                            <strong>{request.title}</strong>
-                            <span className="share-review-label">
-                              {classificationLabels[request.classification]}
-                            </span>
-                            <dl>
-                              <div>
-                                <dt>Sở hữu</dt>
-                                <dd>{request.sourceDepartmentId}</dd>
-                              </div>
-                              <div>
-                                <dt>Nhận</dt>
-                                <dd>{request.targetDepartmentId}</dd>
-                              </div>
-                            </dl>
-                            <small>
-                              {request.requestedByEmail} · {formatUpdatedAt(request.createdAt)}
-                            </small>
-                          </div>
-                          <div className="share-review-actions">
-                            <button
-                              className="quiet-button"
-                              disabled={reviewingShareRequestId === request.shareRequestId}
-                              onClick={() => void handleApproveShareRequest(request.shareRequestId)}
-                            >
-                              Duyệt
-                            </button>
-                            <button
-                              className="quiet-button quiet-button--danger"
-                              disabled={reviewingShareRequestId === request.shareRequestId}
-                              onClick={() => openRejectShareRequest(request)}
-                            >
-                              Từ chối
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {rejectingShareRequest && (
-                    <form className="share-reject-form" onSubmit={handleRejectShareRequest}>
-                      <div>
-                        <p className="section-kicker">Lý do từ chối</p>
-                        <strong>{rejectingShareRequest.title}</strong>
-                      </div>
-                      <label>
-                        <span className="sr-only">Lý do từ chối</span>
-                        <textarea
-                          value={rejectionReason}
-                          onChange={(event) => setRejectionReason(event.target.value)}
-                          placeholder="Nhập lý do để người yêu cầu biết cần điều chỉnh gì."
-                          disabled={
-                            reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                      <button
+                        className="quiet-button"
+                        type="button"
+                        disabled={!selectedReadyDocument}
+                        onClick={() => {
+                          if (selectedReadyDocument) {
+                            void handleQuickDownload(selectedReadyDocument.id);
                           }
-                          rows={3}
+                        }}
+                      >
+                        <Download size={16} />
+                        Tải xuống
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="document-header">
+                  <label className="selection-checkbox selection-checkbox--header">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả tài liệu trên trang"
+                      aria-checked={currentPageSelectionState}
+                      checked={currentPageSelectionState === true}
+                      disabled={paginatedDocuments.length === 0}
+                      onChange={toggleCurrentPageSelection}
+                    />
+                    <span />
+                  </label>
+                  <span>Tài liệu</span>
+                  <span>Người cập nhật</span>
+                  <span>Phiên bản</span>
+                  <span />
+                </div>
+
+                <div className="document-list">
+                  {documentsError && (
+                    <p className="document-load-error" role="alert">
+                      {documentsError}
+                    </p>
+                  )}
+                  {downloadError && (
+                    <p className="document-load-error" role="alert">
+                      {downloadError}
+                    </p>
+                  )}
+
+                  {documentsLoading && documents.length === 0 && (
+                    <div className="empty-state" aria-live="polite">
+                      <FileClock size={28} />
+                      <h3>Đang tải tài liệu</h3>
+                      <p>Hệ thống đang lấy danh sách mới nhất.</p>
+                    </div>
+                  )}
+
+                  {paginatedDocuments.map((document) => (
+                    <article className="document-row" key={document.id}>
+                      <label className="selection-checkbox">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn ${document.title}`}
+                          checked={selectedDocumentIds.has(document.id)}
+                          onChange={() => toggleDocumentSelection(document.id)}
                         />
+                        <span />
                       </label>
-                      {rejectionError && (
-                        <p className="share-reject-error" role="alert">
-                          {rejectionError}
-                        </p>
-                      )}
-                      <div className="share-review-actions">
-                        <button
-                          className="quiet-button quiet-button--danger"
-                          type="submit"
-                          disabled={reviewingShareRequestId === rejectingShareRequest.shareRequestId}
+                      <div className="document-identity">
+                        <FileTypeMark type={document.type} />
+                        <div>
+                          <div className="document-title-line">
+                            <h3>
+                              <button
+                                className="document-title-button"
+                                onClick={() => navigate(`/documents/${document.id}`)}
+                              >
+                                {document.title}
+                              </button>
+                            </h3>
+                          </div>
+                          <p>
+                            {document.department}
+                            <span aria-hidden="true">·</span>
+                            {document.size}
+                            <span
+                              className={`classification classification--${document.classification.replaceAll(' ', '-')}`}
+                            >
+                              {document.classification}
+                            </span>
+                            <span className="access-scope-label">
+                              {accessScopeLabels[document.accessScope]}
+                            </span>
+                          </p>
+                          {document.statusReason && (
+                            <p className="document-reason" title={document.statusReason}>
+                              {document.statusReason}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="document-owner">
+                        <strong>{document.owner}</strong>
+                        <small>{document.updated}</small>
+                      </div>
+                      <div className="version-spine">
+                        <span>v{document.version}</span>
+                        <small
+                          className={`document-status document-status--${document.status.toLowerCase()}`}
                         >
-                          Xác nhận từ chối
+                          {statusLabels[document.status]}
+                        </small>
+                      </div>
+                      <div className="row-actions">
+                        <button
+                          className={
+                            bookmarkedDocumentIds.has(document.id)
+                              ? 'icon-button is-bookmarked'
+                              : 'icon-button'
+                          }
+                          aria-label={
+                            bookmarkedDocumentIds.has(document.id)
+                              ? `Bỏ đánh dấu ${document.title}`
+                              : `Đánh dấu ${document.title}`
+                          }
+                          title={
+                            bookmarkedDocumentIds.has(document.id)
+                              ? 'Bỏ đánh dấu tài liệu'
+                              : 'Đánh dấu tài liệu'
+                          }
+                          aria-pressed={bookmarkedDocumentIds.has(document.id)}
+                          onClick={() => toggleDocumentBookmark(document.id)}
+                        >
+                          <Star
+                            size={17}
+                            fill={bookmarkedDocumentIds.has(document.id) ? 'currentColor' : 'none'}
+                          />
                         </button>
+                        <button
+                          className="icon-button"
+                          aria-label={
+                            downloadingDocumentId === document.id
+                              ? `Đang tải ${document.title}`
+                              : `Tải ${document.title}`
+                          }
+                          disabled={
+                            document.status !== 'READY' || downloadingDocumentId === document.id
+                          }
+                          title={
+                            downloadingDocumentId === document.id
+                              ? 'Đang tạo liên kết tải xuống'
+                              : document.status === 'READY'
+                                ? 'Tải tài liệu xuống'
+                                : 'Tài liệu chưa sẵn sàng để tải xuống'
+                          }
+                          onClick={() => void handleQuickDownload(document.id)}
+                        >
+                          <Download size={17} />
+                        </button>
+                        <div
+                          className="row-menu"
+                          ref={openDocumentMenuId === document.id ? documentMenuRef : undefined}
+                        >
+                          <button
+                            className="icon-button"
+                            aria-label={`Tùy chọn cho ${document.title}`}
+                            aria-expanded={openDocumentMenuId === document.id}
+                            aria-haspopup="menu"
+                            title="Mở menu thao tác tài liệu"
+                            onClick={() => toggleDocumentMenu(document.id)}
+                          >
+                            <MoreHorizontal size={18} />
+                          </button>
+                          {openDocumentMenuId === document.id && (
+                            <div className="row-action-menu" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                title="Mở trang chi tiết tài liệu"
+                                onClick={() => navigateToDocument(document.id)}
+                              >
+                                <Eye size={15} />
+                                Xem chi tiết
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                title={
+                                  downloadingDocumentId === document.id
+                                    ? 'Đang tạo liên kết tải xuống'
+                                    : document.status === 'READY'
+                                      ? 'Tải tài liệu xuống'
+                                      : 'Tài liệu chưa sẵn sàng để tải xuống'
+                                }
+                                disabled={
+                                  document.status !== 'READY' ||
+                                  downloadingDocumentId === document.id
+                                }
+                                onClick={() => {
+                                  closeDocumentMenu();
+                                  void handleQuickDownload(document.id);
+                                }}
+                              >
+                                <Download size={15} />
+                                {downloadingDocumentId === document.id ? 'Đang tải' : 'Tải xuống'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                title={
+                                  bookmarkedDocumentIds.has(document.id)
+                                    ? 'Bỏ đánh dấu tài liệu'
+                                    : 'Đánh dấu tài liệu'
+                                }
+                                onClick={() => {
+                                  toggleDocumentBookmark(document.id);
+                                  closeDocumentMenu();
+                                }}
+                              >
+                                <Star
+                                  size={15}
+                                  fill={
+                                    bookmarkedDocumentIds.has(document.id) ? 'currentColor' : 'none'
+                                  }
+                                />
+                                {bookmarkedDocumentIds.has(document.id)
+                                  ? 'Bỏ đánh dấu'
+                                  : 'Đánh dấu'}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                title="Xem lịch sử hoạt động của tài liệu"
+                                onClick={() => navigateToDocument(document.id, '#audit-heading')}
+                              >
+                                <History size={15} />
+                                Lịch sử hoạt động
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                title="Chia sẻ tài liệu cho phòng ban khác"
+                                onClick={() => openInlineShare(document)}
+                              >
+                                <Share2 size={15} />
+                                Chia sẻ
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+
+                  {!documentsLoading && !documentsError && filteredDocuments.length === 0 && (
+                    <div className="empty-state">
+                      <Archive size={28} />
+                      <h3>{emptyStateTitle}</h3>
+                      <p>{emptyStateDescription}</p>
+                      {documents.length > 0 && filtersActive && (
                         <button
                           className="quiet-button"
                           type="button"
-                          disabled={reviewingShareRequestId === rejectingShareRequest.shareRequestId}
-                          onClick={closeRejectShareRequest}
+                          onClick={resetDocumentFilters}
                         >
-                          Hủy
+                          Xóa lọc
                         </button>
-                      </div>
-                    </form>
+                      )}
+                    </div>
                   )}
-                </section>
-              )}
-
-              <div className="panel-heading panel-heading--compact">
-                <div>
-                  <p className="section-kicker">Dòng thời gian</p>
-                  <h2 id="activity-heading">Hoạt động gần đây</h2>
                 </div>
-                <History size={19} />
-              </div>
 
-              {dashboardActivities.length === 0 ? (
-                <p className="share-review-empty">Chưa có hoạt động tài liệu.</p>
-              ) : (
-                <ol className="activity-list">
-                  {dashboardActivities.map((activity) => (
-                    <li key={`${activity.time}-${activity.target}`}>
-                      <time>{activity.time}</time>
-                      <div>
-                        <p>{activity.action}</p>
-                        <button>Xem {activity.target}</button>
+                <div className="document-pagination" aria-label="Phân trang tài liệu">
+                  <p>
+                    {sortedDocuments.length === 0
+                      ? 'Không có tài liệu để hiển thị'
+                      : `Đang xem ${pageStartIndex + 1}-${pageEndIndex} trong ${sortedDocuments.length} tài liệu`}
+                  </p>
+                  <div>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      disabled={safeCurrentPage <= 1}
+                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                    >
+                      Trước
+                    </button>
+                    <span>
+                      Trang {safeCurrentPage} / {totalPages}
+                    </span>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      disabled={safeCurrentPage >= totalPages}
+                      onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                    >
+                      Sau
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {isOverviewView && (
+                <aside className="activity-panel" aria-labelledby="activity-heading">
+                  {canReviewShareRequests && (
+                    <section
+                      ref={shareReviewPanelRef}
+                      className="share-review-panel"
+                      aria-labelledby="share-review-heading"
+                    >
+                      <div className="panel-heading panel-heading--compact">
+                        <div>
+                          <p className="section-kicker">Duyệt chia sẻ</p>
+                          <h2 id="share-review-heading">Yêu cầu chia sẻ chờ duyệt</h2>
+                          <small>{shareRequests.length} yêu cầu đang chờ</small>
+                        </div>
+                        <Users size={19} />
                       </div>
-                    </li>
-                  ))}
-                </ol>
+
+                      <div className="share-review-filters" aria-label="Lọc yêu cầu chia sẻ">
+                        {shareRequestFilters.map((filter) => (
+                          <button
+                            key={filter.value}
+                            className={
+                              shareRequestFilter === filter.value
+                                ? 'share-review-filter is-active'
+                                : 'share-review-filter'
+                            }
+                            type="button"
+                            aria-pressed={shareRequestFilter === filter.value}
+                            onClick={() => setShareRequestFilter(filter.value)}
+                          >
+                            {filter.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {shareRequestsError && (
+                        <p className="document-load-error" role="alert">
+                          {shareRequestsError}
+                        </p>
+                      )}
+                      {shareReviewMessage && (
+                        <p className="share-review-message" role="status">
+                          {shareReviewMessage}
+                        </p>
+                      )}
+
+                      {shareRequests.length === 0 && !shareRequestsError ? (
+                        <p className="share-review-empty">Không có yêu cầu nào đang chờ.</p>
+                      ) : filteredShareRequests.length === 0 && !shareRequestsError ? (
+                        <p className="share-review-empty">Không có yêu cầu phù hợp bộ lọc.</p>
+                      ) : (
+                        <ul className="share-review-list">
+                          {filteredShareRequests.map((request) => (
+                            <li key={request.shareRequestId}>
+                              <div>
+                                <strong>{request.title}</strong>
+                                <span className="share-review-label">
+                                  {classificationLabels[request.classification]}
+                                </span>
+                                <dl>
+                                  <div>
+                                    <dt>Sở hữu</dt>
+                                    <dd>{request.sourceDepartmentId}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>Nhận</dt>
+                                    <dd>{request.targetDepartmentId}</dd>
+                                  </div>
+                                </dl>
+                                <small>
+                                  {request.requestedByEmail} · {formatUpdatedAt(request.createdAt)}
+                                </small>
+                              </div>
+                              <div className="share-review-actions">
+                                <button
+                                  className="quiet-button"
+                                  disabled={reviewingShareRequestId === request.shareRequestId}
+                                  onClick={() =>
+                                    void handleApproveShareRequest(request.shareRequestId)
+                                  }
+                                >
+                                  Duyệt
+                                </button>
+                                <button
+                                  className="quiet-button quiet-button--danger"
+                                  disabled={reviewingShareRequestId === request.shareRequestId}
+                                  onClick={() => openRejectShareRequest(request)}
+                                >
+                                  Từ chối
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {rejectingShareRequest && (
+                        <form className="share-reject-form" onSubmit={handleRejectShareRequest}>
+                          <div>
+                            <p className="section-kicker">Lý do từ chối</p>
+                            <strong>{rejectingShareRequest.title}</strong>
+                          </div>
+                          <label>
+                            <span className="sr-only">Lý do từ chối</span>
+                            <textarea
+                              value={rejectionReason}
+                              onChange={(event) => setRejectionReason(event.target.value)}
+                              placeholder="Nhập lý do để người yêu cầu biết cần điều chỉnh gì."
+                              disabled={
+                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                              }
+                              rows={3}
+                            />
+                          </label>
+                          {rejectionError && (
+                            <p className="share-reject-error" role="alert">
+                              {rejectionError}
+                            </p>
+                          )}
+                          <div className="share-review-actions">
+                            <button
+                              className="quiet-button quiet-button--danger"
+                              type="submit"
+                              disabled={
+                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                              }
+                            >
+                              Xác nhận từ chối
+                            </button>
+                            <button
+                              className="quiet-button"
+                              type="button"
+                              disabled={
+                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                              }
+                              onClick={closeRejectShareRequest}
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </section>
+                  )}
+
+                  <div className="panel-heading panel-heading--compact">
+                    <div>
+                      <p className="section-kicker">Dòng thời gian</p>
+                      <h2 id="activity-heading">Hoạt động gần đây</h2>
+                    </div>
+                    <History size={19} />
+                  </div>
+
+                  {dashboardActivities.length === 0 ? (
+                    <p className="share-review-empty">Chưa có hoạt động tài liệu.</p>
+                  ) : (
+                    <ol className="activity-list">
+                      {dashboardActivities.map((activity) => (
+                        <li key={`${activity.time}-${activity.target}`}>
+                          <time>{activity.time}</time>
+                          <div>
+                            <p>{activity.action}</p>
+                            <button>Xem {activity.target}</button>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+
+                  <div className="security-note">
+                    <ShieldCheck size={22} />
+                    <div>
+                      <strong>Không có cảnh báo quyền truy cập</strong>
+                      <p>Lần kiểm tra gần nhất lúc 10:30.</p>
+                    </div>
+                  </div>
+
+                  <button className="activity-link">
+                    Mở lịch sử đầy đủ
+                    <ChevronRight size={16} />
+                  </button>
+                </aside>
               )}
-
-              <div className="security-note">
-                <ShieldCheck size={22} />
-                <div>
-                  <strong>Không có cảnh báo quyền truy cập</strong>
-                  <p>Lần kiểm tra gần nhất lúc 10:30.</p>
-                </div>
-              </div>
-
-              <button className="activity-link">
-                Mở lịch sử đầy đủ
-                <ChevronRight size={16} />
-              </button>
-            </aside>
-            )}
-          </div>
+            </div>
           )}
 
           {shareDialogDocument && (

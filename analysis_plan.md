@@ -581,7 +581,18 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 ### Các bước sau P7.11
 
-- [ ] P7.12 - Cân nhắc GSI/export hoặc lọc theo ngày nếu audit log tăng rất lớn.
+### P7.12 - Phân trang danh sách người dùng quản trị
+
+- [x] Thêm phân trang cục bộ cho danh sách người dùng trong trang Quản trị.
+- [x] Thêm chọn số dòng 10/20/50 người dùng.
+- [x] Bộ lọc tìm kiếm, phòng ban, vai trò và trạng thái áp dụng trước khi phân trang.
+- [x] Đổi bộ lọc hoặc số dòng tự quay về trang 1.
+- [x] Hiển thị trạng thái `Đang xem a-b trong n người dùng`.
+- [x] Bổ sung test UI cho danh sách nhiều hơn 10 người dùng.
+
+### Các bước sau P7.12
+
+- [ ] P7.13 - Cân nhắc backend pagination/search cho danh sách Cognito nếu số lượng tài khoản tăng lớn.
 
 ### Quality gate
 

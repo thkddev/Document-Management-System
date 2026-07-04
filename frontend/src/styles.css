@@ -1739,7 +1739,7 @@ select:focus-visible {
 
 .admin-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) 180px 180px 180px;
+  grid-template-columns: minmax(220px, 1fr) 180px 180px 180px 150px;
   gap: 10px;
   align-items: end;
 }
@@ -1773,6 +1773,10 @@ select:focus-visible {
 .admin-user-table {
   display: grid;
   border-top: 1px solid var(--ink);
+}
+
+.admin-user-pagination {
+  margin-top: 16px;
 }
 
 .admin-audit-table {
