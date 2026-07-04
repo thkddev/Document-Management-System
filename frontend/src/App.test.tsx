@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+﻿import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { strFromU8, unzipSync } from 'fflate';
@@ -14,10 +14,13 @@ const mocks = vi.hoisted(() => ({
   createAdminUser: vi.fn(),
   listAdminAuditEvents: vi.fn(),
   listAdminUsers: vi.fn(),
+  logout: vi.fn(),
   runAdminUserAction: vi.fn(),
   updateAdminUser: vi.fn(),
   getAnalyticsEvents: vi.fn(),
   getAnalyticsSummary: vi.fn(),
+  updateDisplayName: vi.fn(),
+  changePassword: vi.fn(),
   listDocuments: vi.fn(),
   listPendingShareRequests: vi.fn(),
   approveShareRequest: vi.fn(),
@@ -40,7 +43,9 @@ vi.mock('./features/auth/AuthContext', () => ({
     currentUser: mocks.currentUser,
     errorMessage: null,
     login: vi.fn(),
-    logout: vi.fn(),
+    logout: mocks.logout,
+    updateDisplayName: mocks.updateDisplayName,
+    changePassword: mocks.changePassword,
   }),
 }));
 
@@ -156,7 +161,7 @@ const adminUsers = [
   {
     id: 'user-admin-duy',
     name: 'Duy Admin',
-    email: 'thkd811@gmail.com',
+    email: 'admin@example.com',
     departmentId: 'TECH',
     roles: ['SYSTEM_ADMIN', 'EMPLOYEE'],
     status: 'CONFIRMED',
@@ -167,7 +172,7 @@ const adminUsers = [
   {
     id: 'user-han-hr',
     name: 'Han HR',
-    email: 'hanlap0908@gmail.com',
+    email: 'hr.employee@example.com',
     departmentId: 'HR',
     roles: ['EMPLOYEE'],
     status: 'CONFIRMED',
@@ -205,7 +210,7 @@ const adminAuditEvents = [
     action: 'ADMIN_USER_CREATED',
     actorId: 'admin-1',
     actorEmail: 'admin@example.com',
-    targetEmail: 'test123@gmail.com',
+    targetEmail: 'employee@example.com',
     targetDepartmentId: 'TECH',
     targetRoles: ['EMPLOYEE'],
     outcome: 'SUCCESS',
@@ -216,7 +221,7 @@ const adminAuditEvents = [
     action: 'ADMIN_USER_UPDATED',
     actorId: 'admin-1',
     actorEmail: 'admin@example.com',
-    targetEmail: 'hanlap0908@gmail.com',
+    targetEmail: 'hr.employee@example.com',
     targetDepartmentId: 'HR',
     targetRoles: ['DEPARTMENT_ADMIN'],
     outcome: 'SUCCESS',
@@ -293,10 +298,10 @@ const analyticsSummary: AnalyticsSummary = {
   ],
   byActor: [
     {
-      key: 'thkd811@gmail.com',
-      label: 'thkd811@gmail.com',
+      key: 'admin@example.com',
+      label: 'admin@example.com',
       actorId: 'user-1',
-      email: 'thkd811@gmail.com',
+      email: 'admin@example.com',
       departmentId: 'TECH',
       uploadIntentCreated: 2,
       ready: 0,
@@ -396,7 +401,7 @@ describe('buildAnalyticsCsv', () => {
     expect(csv).toContain('Theo phòng ban');
     expect(csv).toContain('Theo phân loại');
     expect(csv).toContain('Theo người dùng');
-    expect(csv).toContain('thkd811@gmail.com,Kỹ thuật,9,2,0,0,4,1,1,1,0,0');
+    expect(csv).toContain('admin@example.com,Kỹ thuật,9,2,0,0,4,1,1,1,0,0');
     expect(csv).toContain('Yêu cầu upload,3');
     expect(csv).toContain('Đối soát số liệu');
     expect(csv).toContain('Trạng thái,Cần kiểm tra');
@@ -545,11 +550,14 @@ describe('App', () => {
     };
     mocks.listAdminUsers.mockReset();
     mocks.listAdminAuditEvents.mockReset();
+    mocks.logout.mockReset();
     mocks.runAdminUserAction.mockReset();
     mocks.createAdminUser.mockReset();
     mocks.updateAdminUser.mockReset();
     mocks.getAnalyticsEvents.mockReset();
     mocks.getAnalyticsSummary.mockReset();
+    mocks.updateDisplayName.mockReset();
+    mocks.changePassword.mockReset();
     mocks.listDocuments.mockReset();
     mocks.listPendingShareRequests.mockReset();
     mocks.approveShareRequest.mockReset();
@@ -570,7 +578,7 @@ describe('App', () => {
           date: '2026-07-02',
           outcome: 'SUCCESS',
           actorId: 'user-1',
-          actorEmail: 'thkd811@gmail.com',
+          actorEmail: 'admin@example.com',
           actorDepartmentId: 'TECH',
           documentId: 'document-1',
           documentDepartmentId: 'TECH',
@@ -581,7 +589,7 @@ describe('App', () => {
     mocks.createAdminUser.mockResolvedValue({
       id: 'user-new',
       name: 'Test Employee',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'TECH',
       roles: ['EMPLOYEE'],
       status: 'CONFIRMED',
@@ -592,7 +600,7 @@ describe('App', () => {
     mocks.updateAdminUser.mockResolvedValue({
       id: 'user-2',
       name: 'Han HR',
-      email: 'hanlap0908@gmail.com',
+      email: 'hr.employee@example.com',
       departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
       status: 'CONFIRMED',
@@ -603,7 +611,7 @@ describe('App', () => {
     mocks.runAdminUserAction.mockResolvedValue({
       id: 'user-2',
       name: 'Han HR',
-      email: 'hanlap0908@gmail.com',
+      email: 'hr.employee@example.com',
       departmentId: 'HR',
       roles: ['EMPLOYEE'],
       status: 'DISABLED',
@@ -659,6 +667,76 @@ describe('App', () => {
 
     expect(screen.queryByRole('button', { name: 'Quản trị' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Phân tích' })).not.toBeInTheDocument();
+  });
+
+  it('mở menu tài khoản để xem thông tin và đổi mật khẩu', async () => {
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+    expect(screen.queryByRole('menuitem', { name: 'Đăng xuất' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở tài khoản Trịnh Anh/ }));
+
+    expect(screen.getByRole('menu', { name: 'Tài khoản' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Thông tin tài khoản' }));
+
+    const infoDialog = screen.getByRole('dialog', { name: 'Thông tin tài khoản' });
+    fireEvent.change(within(infoDialog).getByLabelText('Tên hiển thị'), {
+      target: { value: 'Tên mới' },
+    });
+    expect(within(infoDialog).getByText('user@example.com')).toBeInTheDocument();
+    expect(within(infoDialog).getByText('Kỹ thuật')).toBeInTheDocument();
+    expect(within(infoDialog).getByText('Nhân viên')).toBeInTheDocument();
+    fireEvent.click(within(infoDialog).getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await waitFor(() => expect(mocks.updateDisplayName).toHaveBeenCalledWith('Tên mới'));
+    fireEvent.click(within(infoDialog).getByRole('button', { name: 'Đóng' }));
+    fireEvent.click(screen.getByRole('button', { name: /Mở tài khoản Trịnh Anh/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đổi mật khẩu' }));
+
+    const passwordDialog = screen.getByRole('dialog', { name: 'Đổi mật khẩu' });
+    fireEvent.change(within(passwordDialog).getByLabelText('Mật khẩu hiện tại'), {
+      target: { value: 'OldPass123!' },
+    });
+    fireEvent.change(within(passwordDialog).getByLabelText('Mật khẩu mới'), {
+      target: { value: 'NewPass123!' },
+    });
+    fireEvent.change(within(passwordDialog).getByLabelText('Nhập lại mật khẩu mới'), {
+      target: { value: 'Mismatch123!' },
+    });
+    expect(within(passwordDialog).getByText('8+ ký tự').closest('li')).toHaveClass(
+      'password-hint--valid',
+    );
+    expect(within(passwordDialog).getByText('Khớp').closest('li')).not.toHaveClass(
+      'password-hint--valid',
+    );
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: 'Đổi mật khẩu' }));
+    expect(
+      within(passwordDialog).getByText('Mật khẩu nhập lại không khớp.'),
+    ).toBeInTheDocument();
+
+    fireEvent.change(within(passwordDialog).getByLabelText('Nhập lại mật khẩu mới'), {
+      target: { value: 'NewPass123!' },
+    });
+    expect(within(passwordDialog).getByText('Khớp').closest('li')).toHaveClass(
+      'password-hint--valid',
+    );
+    fireEvent.click(within(passwordDialog).getByRole('button', { name: 'Đổi mật khẩu' }));
+
+    await waitFor(() =>
+      expect(mocks.changePassword).toHaveBeenCalledWith('OldPass123!', 'NewPass123!'),
+    );
+  });
+
+  it('đăng xuất từ menu tài khoản góc phải', async () => {
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở tài khoản Trịnh Anh/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
+
+    expect(mocks.logout).toHaveBeenCalledOnce();
   });
 
   it('hiển thị trang phân tích cho System Admin', async () => {
@@ -731,7 +809,7 @@ describe('App', () => {
     expect(screen.getByText('Tổng dung lượng').nextElementSibling).toHaveTextContent('3,5 MB');
     expect(screen.getByText('Loại file lớn nhất').nextElementSibling).toHaveTextContent('PDF');
     expect(screen.getByRole('heading', { name: /Hoạt động người dùng/ })).toBeInTheDocument();
-    expect(screen.getAllByText('thkd811@gmail.com').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('admin@example.com').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Theo phòng ban').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Kỹ thuật').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết tải xuống' }));
@@ -782,8 +860,8 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Quản trị hệ thống' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Người dùng nội bộ' })).toBeInTheDocument();
     await waitFor(() => expect(mocks.listAdminUsers).toHaveBeenCalled());
-    expect(await screen.findByText('thkd811@gmail.com')).toBeInTheDocument();
-    expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
+    expect(await screen.findByText('admin@example.com')).toBeInTheDocument();
+    expect(screen.getByText('hr.employee@example.com')).toBeInTheDocument();
     expect(mocks.listAdminUsers).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tạo người dùng' })).toBeEnabled();
@@ -806,7 +884,7 @@ describe('App', () => {
       {
         id: 'user-new',
         name: 'Test Employee',
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         departmentId: 'TECH',
         roles: ['EMPLOYEE'],
         status: 'CONFIRMED',
@@ -824,7 +902,7 @@ describe('App', () => {
     const dialog = screen.getByRole('form', { name: 'Tạo người dùng' });
 
     fireEvent.change(within(dialog).getByLabelText('Email'), {
-      target: { value: 'test123@gmail.com' },
+      target: { value: 'employee@example.com' },
     });
     fireEvent.change(within(dialog).getByLabelText('Tên hiển thị'), {
       target: { value: 'Test Employee' },
@@ -836,20 +914,20 @@ describe('App', () => {
       target: { value: 'EMPLOYEE' },
     });
     fireEvent.change(within(dialog).getByLabelText('Mật khẩu'), {
-      target: { value: 'Duy8112004.@A' },
+      target: { value: 'ExamplePassw0rd!A' },
     });
     fireEvent.submit(dialog);
 
     await waitFor(() =>
       expect(mocks.createAdminUser).toHaveBeenCalledWith({
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         name: 'Test Employee',
         departmentId: 'TECH',
         role: 'EMPLOYEE',
-        password: 'Duy8112004.@A',
+        password: 'ExamplePassw0rd!A',
       }),
     );
-    await screen.findByText('Đã tạo người dùng test123@gmail.com.');
+    await screen.findByText('Đã tạo người dùng employee@example.com.');
     expect(mocks.listAdminUsers).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('form', { name: 'Tạo người dùng' })).not.toBeInTheDocument();
   });
@@ -875,7 +953,7 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
     await waitFor(() => expect(mocks.listAdminUsers).toHaveBeenCalledTimes(1));
-    await screen.findByText('hanlap0908@gmail.com');
+    await screen.findByText('hr.employee@example.com');
 
     const editButtons = screen.getAllByRole('button', { name: 'Đổi vai trò' });
     expect(editButtons).toHaveLength(4);
@@ -893,13 +971,13 @@ describe('App', () => {
 
     await waitFor(() =>
       expect(mocks.updateAdminUser).toHaveBeenCalledWith({
-        email: 'hanlap0908@gmail.com',
+        email: 'hr.employee@example.com',
         departmentId: 'TECH',
         role: 'DEPARTMENT_ADMIN',
       }),
     );
     await screen.findByText(
-      'Đã cập nhật người dùng hanlap0908@gmail.com. Phiên cũ đã bị thu hồi, người dùng cần đăng nhập lại để nhận quyền mới.',
+      'Đã cập nhật người dùng hr.employee@example.com. Phiên cũ đã bị thu hồi, người dùng cần đăng nhập lại để nhận quyền mới.',
     );
     expect(mocks.listAdminUsers).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('form', { name: 'Đổi vai trò' })).not.toBeInTheDocument();
@@ -908,7 +986,7 @@ describe('App', () => {
   it('khóa tài khoản người dùng từ trang quản trị', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
-      email: 'thkd811@gmail.com',
+      email: 'admin@example.com',
       roles: ['SYSTEM_ADMIN'],
       displayName: 'Duy Admin',
     };
@@ -924,19 +1002,19 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
     await waitFor(() => expect(mocks.listAdminUsers).toHaveBeenCalledTimes(1));
-    await screen.findByText('hanlap0908@gmail.com');
+    await screen.findByText('hr.employee@example.com');
 
     const lockButtons = screen.getAllByRole('button', { name: 'Khóa tài khoản' });
     fireEvent.click(lockButtons[1]!);
 
     await waitFor(() =>
       expect(mocks.runAdminUserAction).toHaveBeenCalledWith({
-        email: 'hanlap0908@gmail.com',
+        email: 'hr.employee@example.com',
         action: 'DISABLE',
       }),
     );
     await screen.findByText(
-      'Đã khóa tài khoản hanlap0908@gmail.com và thu hồi phiên đăng nhập hiện có.',
+      'Đã khóa tài khoản hr.employee@example.com và thu hồi phiên đăng nhập hiện có.',
     );
     expect(mocks.listAdminUsers).toHaveBeenCalledTimes(2);
   });
@@ -944,7 +1022,7 @@ describe('App', () => {
   it('mở khóa tài khoản người dùng từ trang quản trị', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
-      email: 'thkd811@gmail.com',
+      email: 'admin@example.com',
       roles: ['SYSTEM_ADMIN'],
       displayName: 'Duy Admin',
     };
@@ -989,25 +1067,25 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
     await waitFor(() => expect(mocks.listAdminUsers).toHaveBeenCalledTimes(1));
-    await screen.findByText('hanlap0908@gmail.com');
+    await screen.findByText('hr.employee@example.com');
 
     const resetButtons = screen.getAllByRole('button', { name: 'Reset mật khẩu' });
     fireEvent.click(resetButtons[1]!);
     const dialog = screen.getByRole('form', { name: 'Reset mật khẩu' });
     fireEvent.change(within(dialog).getByLabelText('Mật khẩu mới'), {
-      target: { value: 'Duy8112004.@A' },
+      target: { value: 'ExamplePassw0rd!A' },
     });
     fireEvent.submit(dialog);
 
     await waitFor(() =>
       expect(mocks.runAdminUserAction).toHaveBeenCalledWith({
-        email: 'hanlap0908@gmail.com',
+        email: 'hr.employee@example.com',
         action: 'RESET_PASSWORD',
-        password: 'Duy8112004.@A',
+        password: 'ExamplePassw0rd!A',
       }),
     );
     await screen.findByText(
-      'Đã reset mật khẩu cho hanlap0908@gmail.com và thu hồi phiên đăng nhập hiện có.',
+      'Đã reset mật khẩu cho hr.employee@example.com và thu hồi phiên đăng nhập hiện có.',
     );
     expect(screen.queryByRole('form', { name: 'Reset mật khẩu' })).not.toBeInTheDocument();
   });
@@ -1022,13 +1100,13 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Quản trị' }));
     await waitFor(() => expect(mocks.listAdminUsers).toHaveBeenCalled());
-    await screen.findByText('thkd811@gmail.com');
+    await screen.findByText('admin@example.com');
 
     fireEvent.change(screen.getByPlaceholderText('Tên hoặc email'), {
       target: { value: 'han' },
     });
-    expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
-    expect(screen.queryByText('thkd811@gmail.com')).not.toBeInTheDocument();
+    expect(screen.getByText('hr.employee@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('admin@example.com')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText('Tên hoặc email'), {
       target: { value: '' },
@@ -1036,7 +1114,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('Phòng ban'), {
       target: { value: 'HR' },
     });
-    expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
+    expect(screen.getByText('hr.employee@example.com')).toBeInTheDocument();
     expect(screen.getByText('admin.hr@example.com')).toBeInTheDocument();
     expect(screen.queryByText('sale@example.com')).not.toBeInTheDocument();
 
@@ -1044,7 +1122,7 @@ describe('App', () => {
       target: { value: 'DEPARTMENT_ADMIN' },
     });
     expect(screen.getByText('admin.hr@example.com')).toBeInTheDocument();
-    expect(screen.queryByText('hanlap0908@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('hr.employee@example.com')).not.toBeInTheDocument();
   });
 
   it('lọc người dùng quản trị theo trạng thái tài khoản', async () => {
@@ -1063,12 +1141,12 @@ describe('App', () => {
       target: { value: 'LOCKED' },
     });
     expect(screen.getByText('sale@example.com')).toBeInTheDocument();
-    expect(screen.queryByText('hanlap0908@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('hr.employee@example.com')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Trạng thái'), {
       target: { value: 'ACTIVE' },
     });
-    expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
+    expect(screen.getByText('hr.employee@example.com')).toBeInTheDocument();
     expect(screen.queryByText('sale@example.com')).not.toBeInTheDocument();
   });
 
@@ -1135,7 +1213,7 @@ describe('App', () => {
     expect(
       await screen.findByText('Không thể tải danh sách người dùng từ Cognito. Vui lòng thử lại.'),
     ).toBeInTheDocument();
-    expect(screen.queryByText('thkd811@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('admin@example.com')).not.toBeInTheDocument();
   });
 
   it('làm mới danh sách tài liệu thủ công', async () => {
@@ -2188,7 +2266,7 @@ describe('App', () => {
     await waitFor(() => expect(mocks.listAdminAuditEvents).toHaveBeenCalledTimes(1));
     expect(await screen.findAllByText('Tạo người dùng')).toHaveLength(2);
     expect(screen.getByText('admin@example.com')).toBeInTheDocument();
-    expect(screen.getByText('test123@gmail.com')).toBeInTheDocument();
+    expect(screen.getByText('employee@example.com')).toBeInTheDocument();
     expect(screen.getAllByText('Thành công')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Tải tài liệu lên' })).not.toBeInTheDocument();
     expect(screen.queryByText('Kho tài liệu')).not.toBeInTheDocument();
@@ -2208,14 +2286,14 @@ describe('App', () => {
     };
     mocks.listAdminAuditEvents.mockImplementation(async (input) => {
       if (input?.query === 'hihi') return { items: adminAuditEvents };
-      if (input?.query === 'hanlap') return { items: [adminAuditEvents[1]] };
+      if (input?.query === 'hr.employee') return { items: [adminAuditEvents[1]] };
       if (input?.action === 'ADMIN_USER_DISABLED') return { items: [adminAuditEvents[2]] };
       return { items: adminAuditEvents };
     });
     renderApp();
 
     fireEvent.click(screen.getByRole('button', { name: 'Lịch sử quản trị' }));
-    await screen.findByText('test123@gmail.com');
+    await screen.findByText('employee@example.com');
 
     const searchInput = screen.getByPlaceholderText('Email người thực hiện hoặc tài khoản');
     fireEvent.change(searchInput, {
@@ -2229,20 +2307,20 @@ describe('App', () => {
       }),
     );
     expect(screen.getByText('Không có lịch sử phù hợp')).toBeInTheDocument();
-    expect(screen.queryByText('test123@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('employee@example.com')).not.toBeInTheDocument();
 
     fireEvent.change(searchInput, {
-      target: { value: 'hanlap' },
+      target: { value: 'hr.employee' },
     });
 
     await waitFor(() =>
       expect(mocks.listAdminAuditEvents).toHaveBeenLastCalledWith({
         limit: 10,
-        query: 'hanlap',
+        query: 'hr.employee',
       }),
     );
-    expect(screen.getByText('hanlap0908@gmail.com')).toBeInTheDocument();
-    expect(screen.queryByText('test123@gmail.com')).not.toBeInTheDocument();
+    expect(screen.getByText('hr.employee@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('employee@example.com')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Xóa lọc' }));
     fireEvent.change(screen.getByLabelText('Thao tác'), {
@@ -2257,7 +2335,7 @@ describe('App', () => {
     );
     expect(screen.getByText('lock@example.com')).toBeInTheDocument();
     expect(screen.getAllByText('Khóa tài khoản')).toHaveLength(2);
-    expect(screen.queryByText('hanlap0908@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByText('hr.employee@example.com')).not.toBeInTheDocument();
   });
 
   it('phân trang lịch sử quản trị khi có nhiều bản ghi', async () => {

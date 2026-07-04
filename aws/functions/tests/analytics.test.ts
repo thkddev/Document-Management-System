@@ -1,4 +1,4 @@
-import {
+﻿import {
   PutItemCommand,
   QueryCommand,
   ScanCommand,
@@ -88,7 +88,7 @@ describe('analytics service', () => {
                 eventType: 'DOCUMENT_UPLOAD_INTENT_CREATED',
                 date,
                 actorId: 'user-1',
-                actorEmail: 'thkd811@gmail.com',
+                actorEmail: 'admin@example.com',
                 actorDepartmentId: 'TECH',
                 documentDepartmentId: 'TECH',
                 classification: 'INTERNAL',
@@ -119,7 +119,7 @@ describe('analytics service', () => {
                 eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
                 date,
                 actorId: 'user-1',
-                actorEmail: 'thkd811@gmail.com',
+                actorEmail: 'admin@example.com',
                 actorDepartmentId: 'TECH',
               }),
             ],
@@ -180,10 +180,10 @@ describe('analytics service', () => {
       ready: 1,
     });
     expect(summary.byActor[0]).toMatchObject({
-      key: 'thkd811@gmail.com',
-      label: 'thkd811@gmail.com',
+      key: 'admin@example.com',
+      label: 'admin@example.com',
       actorId: 'user-1',
-      email: 'thkd811@gmail.com',
+      email: 'admin@example.com',
       departmentId: 'TECH',
       uploadIntentCreated: 1,
       downloadRequested: 1,
@@ -237,7 +237,7 @@ describe('analytics service', () => {
     expect(filteredSummary.byDepartment).toHaveLength(1);
     expect(filteredSummary.byClassification).toHaveLength(1);
     expect(filteredSummary.byActor.map((bucket) => bucket.key)).toEqual([
-      'thkd811@gmail.com',
+      'admin@example.com',
       'upload-processor',
     ]);
     expect(filteredSummary.storage).toMatchObject({
@@ -322,7 +322,7 @@ describe('analytics service', () => {
               occurredAt: '2026-07-02T09:00:00.000Z',
               date: '2026-07-02',
               actorId: 'user-1',
-              actorEmail: 'thkd811@gmail.com',
+              actorEmail: 'admin@example.com',
               actorDepartmentId: 'TECH',
               documentId: 'document-1',
               documentDepartmentId: 'TECH',
@@ -356,7 +356,7 @@ describe('analytics service', () => {
         eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
         departmentId: 'TECH',
         classification: 'INTERNAL',
-        actorEmail: 'thkd811@gmail.com',
+        actorEmail: 'admin@example.com',
       },
     );
 
@@ -364,7 +364,7 @@ describe('analytics service', () => {
       expect.objectContaining({
         eventId: 'event-new',
         eventType: 'DOCUMENT_DOWNLOAD_REQUESTED',
-        actorEmail: 'thkd811@gmail.com',
+        actorEmail: 'admin@example.com',
         documentId: 'document-1',
       }),
     ]);

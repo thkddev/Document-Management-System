@@ -1,4 +1,4 @@
-import type { APIGatewayProxyEvent } from 'aws-lambda';
+﻿import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getAnalyticsSummary, listAnalyticsEvents } = vi.hoisted(() => ({
@@ -117,7 +117,7 @@ describe('analytics handler', () => {
           departmentId: 'TECH',
           classification: 'INTERNAL',
           date: '2026-07-02',
-          actorEmail: 'thkd811@gmail.com',
+          actorEmail: 'admin@example.com',
           limit: '20',
         },
         '/analytics/events',
@@ -135,7 +135,7 @@ describe('analytics handler', () => {
         departmentId: 'TECH',
         classification: 'INTERNAL',
         date: '2026-07-02',
-        actorEmail: 'thkd811@gmail.com',
+        actorEmail: 'admin@example.com',
         limit: 20,
       },
     );

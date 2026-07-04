@@ -321,28 +321,6 @@ select:focus-visible {
   font-size: 11px;
 }
 
-.nav-logout {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 11px 10px;
-  color: #9ab4b9;
-  border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  background: transparent;
-  cursor: pointer;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  transition: color 140ms ease;
-}
-
-.nav-logout:hover {
-  color: #e8b97a;
-}
-
 .main-content {
   min-width: 0;
 }
@@ -352,7 +330,7 @@ select:focus-visible {
   top: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: minmax(280px, 620px) auto auto;
+  grid-template-columns: minmax(280px, 620px) 1fr auto;
   align-items: center;
   gap: 12px;
   min-height: 72px;
@@ -609,6 +587,136 @@ select:focus-visible {
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
+}
+
+.account-menu-wrapper {
+  position: relative;
+  justify-self: end;
+}
+
+.account-menu {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 10px);
+  right: 0;
+  display: grid;
+  width: min(240px, calc(100vw - 32px));
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  box-shadow: 0 18px 42px rgba(22, 42, 48, 0.18);
+}
+
+.account-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 11px 10px;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.account-menu button:hover {
+  background: rgba(47, 111, 120, 0.08);
+}
+
+.account-dialog {
+  width: min(520px, 100%);
+}
+
+.account-info-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.account-info-list div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.account-info-list dt {
+  color: #637176;
+  font-family: 'Cascadia Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.account-info-list dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.account-info-list input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  background: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.account-password-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.password-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 3px 8px;
+  color: #a34538;
+  background: #f7e7e2;
+  border: 1px solid #e8c4ba;
+  font-family: 'Cascadia Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.password-hint--valid {
+  color: #1b6c46;
+  background: #e1efe6;
+  border-color: #b7d9c3;
+}
+
+.account-dialog-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
 }
 
 .workspace {
@@ -2809,7 +2917,25 @@ select:focus-visible {
   }
 
   .account-button {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .account-button span,
+  .account-button svg:last-child {
     display: none;
+  }
+
+  .account-menu {
+    right: 0;
+  }
+
+  .account-info-list div {
+    grid-template-columns: 1fr;
+    gap: 5px;
   }
 
   .mobile-drawer {

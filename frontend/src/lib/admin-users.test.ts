@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 
@@ -20,7 +20,7 @@ describe('admin users client', () => {
       {
         id: 'user-1',
         name: 'Duy Admin',
-        email: 'thkd811@gmail.com',
+        email: 'admin@example.com',
         departmentId: 'TECH',
         roles: ['SYSTEM_ADMIN', 'EMPLOYEE'],
         status: 'CONFIRMED',
@@ -39,7 +39,7 @@ describe('admin users client', () => {
     const item = {
       id: 'user-1',
       name: 'Test Employee',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'TECH',
       roles: ['EMPLOYEE'],
       status: 'CONFIRMED',
@@ -50,11 +50,11 @@ describe('admin users client', () => {
     apiFetch.mockResolvedValue({ item });
 
     const input = {
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       name: 'Test Employee',
       departmentId: 'TECH',
       role: 'EMPLOYEE' as const,
-      password: 'Duy8112004.@A',
+      password: 'ExamplePassw0rd!A',
     };
 
     await expect(createAdminUser(input)).resolves.toEqual(item);
@@ -68,7 +68,7 @@ describe('admin users client', () => {
     const item = {
       id: 'user-1',
       name: 'Test Employee',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'HR',
       roles: ['DEPARTMENT_ADMIN'],
       status: 'CONFIRMED',
@@ -79,7 +79,7 @@ describe('admin users client', () => {
     apiFetch.mockResolvedValue({ item });
 
     const input = {
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'HR',
       role: 'DEPARTMENT_ADMIN' as const,
     };
@@ -95,7 +95,7 @@ describe('admin users client', () => {
     const item = {
       id: 'user-1',
       name: 'Test Employee',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'TECH',
       roles: ['EMPLOYEE'],
       status: 'DISABLED',
@@ -105,7 +105,7 @@ describe('admin users client', () => {
     };
     apiFetch.mockResolvedValue({ item });
 
-    const input = { email: 'test123@gmail.com', action: 'DISABLE' as const };
+    const input = { email: 'employee@example.com', action: 'DISABLE' as const };
 
     await expect(runAdminUserAction(input)).resolves.toEqual(item);
     expect(apiFetch).toHaveBeenCalledWith('/admin/users/actions', {

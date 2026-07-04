@@ -69,8 +69,8 @@ Quy tắc:
 | P5  | Document Core           | `NOT_STARTED` | P4             | Metadata, detail, download, delete            |
 | P6  | Versioning và Search    | `NOT_STARTED` | P5             | Immutable versions, metadata search           |
 | P7  | Sharing và Audit        | `NOT_STARTED` | P5, P6         | Permission, sharing, audit history            |
-| P8  | Analytics MVP           | `IN_PROGRESS` | Event từ P4-P7 | Metrics, dashboard/query MVP                  |
-| P9  | Hardening và Release    | `NOT_STARTED` | P3-P8          | Staging sign-off, production release          |
+| P8  | Analytics MVP           | `DONE`        | Event từ P4-P7 | Metrics, dashboard/query MVP                  |
+| P9  | Hardening và Release    | `IN_PROGRESS` | P3-P8          | Staging sign-off, production release          |
 
 ## 5. Phase 0 - Business và Data Policy
 
@@ -738,23 +738,76 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 
 **Mục tiêu:** Xác nhận hệ thống đủ an toàn, quan sát được và có thể vận hành.
 
-**Trạng thái:** `NOT_STARTED`
+**Trạng thái:** `IN_PROGRESS`
+
+### P9.1 - Kiểm thử tổng thể
+
+- [x] Chạy `npm.cmd test` cho frontend, functions và infrastructure.
+- [x] Chạy `npm.cmd run typecheck`.
+- [x] Chạy `npm.cmd run lint`.
+- [x] Chạy `npm.cmd run build`.
+- [x] Chạy `npm.cmd run cdk:synth`.
+- [x] Sửa lỗi lint nhỏ ở frontend do tham số export Excel không còn dùng.
+- [ ] Chạy kiểm thử thủ công trên môi trường deploy: đăng nhập, upload, scan, download, chia sẻ, quản trị user, lịch sử quản trị và analytics.
+- [ ] Ghi nhận kết quả UAT/sign-off.
+
+### P9.2 - Rà soát bảo mật gọn
+
+- [x] Rà repo để tránh commit secret, token, presigned URL và mật khẩu thật.
+- [x] Thay dữ liệu test giống thông tin thật bằng fixture mẫu `example.com`.
+- [x] Kiểm tra `.gitignore` đang loại `.env`, `.env.*`, log, build output và runtime config.
+- [x] Rà S3 bucket CDK: block public access, S3-managed encryption, SSL bắt buộc.
+- [x] Rà API Gateway: route nghiệp vụ dùng Cognito authorizer và CORS theo môi trường.
+- [x] Rà Cognito admin policy: quyền quản trị user scoped vào UserPool ARN.
+- [x] Rà analytics/admin audit: chỉ lưu metadata, không lưu mật khẩu/token/presigned URL.
+- [ ] Review IAM least privilege sâu hơn cho từng Lambda trước production.
+- [ ] Kiểm thử security thủ công: role sai quyền, token hết hạn, file MIME mismatch và bulk download.
+
+### P9.3 - Runbook vận hành và rollback
+
+- [x] Tạo `docs/operations/runbook.md`.
+- [x] Ghi lệnh kiểm tra trước deploy: lint, typecheck, test, build, CDK synth.
+- [x] Ghi quy trình deploy dev và lấy CloudFormation outputs.
+- [x] Ghi quy trình cập nhật `frontend/.env`.
+- [x] Ghi mẫu tạo user test bằng AWS CLI với dữ liệu placeholder.
+- [x] Ghi checklist smoke test sau deploy.
+- [x] Ghi hướng dẫn kiểm tra SQS, CloudWatch Logs, DynamoDB, S3 và GuardDuty.
+- [x] Ghi cách xử lý lỗi thường gặp: `powershell.exe ENOENT`, CORS/auth, upload kẹt `SCANNING`.
+- [x] Ghi quy trình destroy cuối ngày và rollback khi deploy lỗi.
+
+### P9.4 - Checklist nghiệm thu MVP
+
+- [x] Tạo `docs/operations/acceptance-checklist.md`.
+- [x] Bao phủ quality gate tự động.
+- [x] Bao phủ auth, quản trị user, upload, download, chia sẻ, audit, thông báo và analytics.
+- [x] Bao phủ kiểm tra bảo mật AWS và vận hành/rollback.
+- [x] Thêm khu vực sign-off và danh sách vấn đề còn lại.
+
+### P9.5 - Tài liệu bàn giao MVP
+
+- [x] Tạo `docs/operations/handover.md`.
+- [x] Tóm tắt mục tiêu hệ thống và phạm vi MVP đã hoàn thành.
+- [x] Liệt kê AWS services đang dùng và vai trò từng service.
+- [x] Liên kết runbook, acceptance checklist, data model, file policy và ADR bảo mật upload.
+- [x] Ghi quy tắc an toàn khi bàn giao.
+- [x] Ghi các việc còn lại trước production.
 
 ### Functional validation
 
-- [ ] Chạy toàn bộ unit test.
+- [x] Chạy toàn bộ unit test.
 - [ ] Chạy Lambda integration tests.
-- [ ] Chạy React component và E2E tests.
-- [ ] Chạy CDK assertions.
+- [x] Chạy React component tests.
+- [ ] Chạy E2E tests.
+- [x] Chạy CDK assertions.
 - [ ] Kiểm tra OpenAPI contract compatibility.
 
 ### Security validation
 
 - [ ] Review IAM least privilege.
-- [ ] Kiểm tra bucket public access và encryption.
-- [ ] Kiểm tra authorization path cho mọi endpoint.
-- [ ] Kiểm tra CORS theo môi trường.
-- [ ] Kiểm tra log không chứa secret/token/URL nhạy cảm.
+- [x] Kiểm tra bucket public access và encryption.
+- [x] Kiểm tra authorization path cho mọi endpoint.
+- [x] Kiểm tra CORS theo môi trường.
+- [x] Kiểm tra log không chứa secret/token/URL nhạy cảm.
 - [ ] Thử file nguy hiểm, extension kép và MIME mismatch.
 - [ ] Kiểm tra rate limit và bulk download rule.
 
@@ -772,7 +825,10 @@ Bảng này chỉ là baseline và phải được thay bằng permission matrix
 - [ ] Seed dữ liệu giả lập.
 - [ ] Chạy user acceptance testing.
 - [ ] Ghi nhận sign-off.
-- [ ] Chuẩn bị migration/runbook/rollback.
+- [x] Chuẩn bị checklist nghiệm thu MVP.
+- [x] Chuẩn bị tài liệu bàn giao MVP.
+- [x] Chuẩn bị runbook/rollback cho môi trường dev.
+- [ ] Chuẩn bị migration/runbook/rollback cho staging/production.
 - [ ] Deploy production.
 - [ ] Theo dõi metrics và alarms sau release.
 

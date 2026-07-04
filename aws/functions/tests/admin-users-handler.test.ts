@@ -1,4 +1,4 @@
-import type { APIGatewayProxyEvent } from 'aws-lambda';
+﻿import type { APIGatewayProxyEvent } from 'aws-lambda';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -131,7 +131,7 @@ describe('GET /admin/users handler', () => {
   it('tạo người dùng cho System Admin', async () => {
     createAdminUser.mockResolvedValue({
       id: 'user-1',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'TECH',
       roles: ['EMPLOYEE'],
     });
@@ -145,11 +145,11 @@ describe('GET /admin/users handler', () => {
         },
         'POST',
         JSON.stringify({
-          email: 'test123@gmail.com',
+          email: 'employee@example.com',
           name: 'Test Employee',
           departmentId: 'TECH',
           role: 'EMPLOYEE',
-          password: 'Duy8112004.@A',
+          password: 'ExamplePassw0rd!A',
         }),
       ),
       {} as never,
@@ -160,7 +160,7 @@ describe('GET /admin/users handler', () => {
     expect(JSON.parse(response?.body ?? '{}')).toEqual({
       item: {
         id: 'user-1',
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         departmentId: 'TECH',
         roles: ['EMPLOYEE'],
       },
@@ -168,11 +168,11 @@ describe('GET /admin/users handler', () => {
     expect(createAdminUser).toHaveBeenCalledWith(
       { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
       {
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         name: 'Test Employee',
         departmentId: 'TECH',
         role: 'EMPLOYEE',
-        password: 'Duy8112004.@A',
+        password: 'ExamplePassw0rd!A',
       },
       expect.objectContaining({ userPoolId: 'pool-1' }),
     );
@@ -180,7 +180,7 @@ describe('GET /admin/users handler', () => {
       expect.objectContaining({
         action: 'ADMIN_USER_CREATED',
         actor: { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
-        targetEmail: 'test123@gmail.com',
+        targetEmail: 'employee@example.com',
         targetDepartmentId: 'TECH',
         targetRoles: ['EMPLOYEE'],
         outcome: 'SUCCESS',
@@ -191,7 +191,7 @@ describe('GET /admin/users handler', () => {
   });
 
   it('trả 409 khi email đã tồn tại', async () => {
-    createAdminUser.mockRejectedValue(new AdminUserAlreadyExistsError('test123@gmail.com'));
+    createAdminUser.mockRejectedValue(new AdminUserAlreadyExistsError('employee@example.com'));
 
     const response = await handler(
       createEvent(
@@ -202,11 +202,11 @@ describe('GET /admin/users handler', () => {
         },
         'POST',
         JSON.stringify({
-          email: 'test123@gmail.com',
+          email: 'employee@example.com',
           name: 'Test Employee',
           departmentId: 'TECH',
           role: 'EMPLOYEE',
-          password: 'Duy8112004.@A',
+          password: 'ExamplePassw0rd!A',
         }),
       ),
       {} as never,
@@ -219,7 +219,7 @@ describe('GET /admin/users handler', () => {
   it('cập nhật phòng ban và vai trò người dùng cho System Admin', async () => {
     updateAdminUser.mockResolvedValue({
       id: 'user-1',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'HR',
       roles: ['DEPARTMENT_ADMIN'],
     });
@@ -233,7 +233,7 @@ describe('GET /admin/users handler', () => {
         },
         'PATCH',
         JSON.stringify({
-          email: 'test123@gmail.com',
+          email: 'employee@example.com',
           departmentId: 'HR',
           role: 'DEPARTMENT_ADMIN',
         }),
@@ -246,7 +246,7 @@ describe('GET /admin/users handler', () => {
     expect(JSON.parse(response?.body ?? '{}')).toEqual({
       item: {
         id: 'user-1',
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         departmentId: 'HR',
         roles: ['DEPARTMENT_ADMIN'],
       },
@@ -254,7 +254,7 @@ describe('GET /admin/users handler', () => {
     expect(updateAdminUser).toHaveBeenCalledWith(
       { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
       {
-        email: 'test123@gmail.com',
+        email: 'employee@example.com',
         departmentId: 'HR',
         role: 'DEPARTMENT_ADMIN',
       },
@@ -263,7 +263,7 @@ describe('GET /admin/users handler', () => {
     expect(writeAdminAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'ADMIN_USER_UPDATED',
-        targetEmail: 'test123@gmail.com',
+        targetEmail: 'employee@example.com',
         targetDepartmentId: 'HR',
         targetRoles: ['DEPARTMENT_ADMIN'],
         outcome: 'SUCCESS',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -6,6 +6,8 @@ import {
   CircleUserRound,
   Download,
   FileClock,
+  KeyRound,
+  LogOut,
   Send,
   Menu,
   ShieldCheck,
@@ -26,6 +28,10 @@ import {
   toInitials,
 } from '../App';
 import { useAuth } from '../features/auth/AuthContext';
+import {
+  isPasswordPolicySatisfied,
+  PasswordRequirementHints,
+} from '../features/auth/PasswordRequirementHints';
 import { ApiRequestError } from '../lib/api-client';
 import {
   createDepartmentShare,
@@ -92,11 +98,25 @@ function auditErrorMessage(err: unknown): string {
 export function DocumentDetailPage() {
   const { documentId = '' } = useParams();
   const navigate = useNavigate();
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, updateDisplayName, changePassword } = useAuth();
   const [document, setDocument] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountDialog, setAccountDialog] = useState<'INFO' | 'PASSWORD' | null>(null);
+  const [accountDisplayNameInput, setAccountDisplayNameInput] = useState('');
+  const [accountProfileSubmitting, setAccountProfileSubmitting] = useState(false);
+  const [accountProfileMessage, setAccountProfileMessage] = useState('');
+  const [accountProfileError, setAccountProfileError] = useState('');
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const [targetDepartmentId, setTargetDepartmentId] = useState('');
@@ -157,6 +177,16 @@ export function DocumentDetailPage() {
 
   const displayName = currentUser?.displayName ?? '';
   const departmentId = currentUser?.departmentId ?? '';
+  const accountDepartmentLabel =
+    departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId;
+  const accountRoleLabel =
+    currentUser?.roles
+      .map((role) => {
+        if (role === 'SYSTEM_ADMIN') return 'System Admin';
+        if (role === 'DEPARTMENT_ADMIN') return 'Department Admin';
+        return 'Nhân viên';
+      })
+      .join(', ') || 'Nhân viên';
   const canCreateDepartmentShare =
     !!document &&
     !!currentUser &&
@@ -287,13 +317,82 @@ export function DocumentDetailPage() {
     }
   }
 
+  function openAccountInfoDialog(): void {
+    setAccountDisplayNameInput(displayName);
+    setAccountProfileMessage('');
+    setAccountProfileError('');
+    setAccountDialog('INFO');
+    setAccountMenuOpen(false);
+  }
+
+  function openPasswordDialog(): void {
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    setPasswordMessage('');
+    setPasswordError('');
+    setAccountDialog('PASSWORD');
+    setAccountMenuOpen(false);
+  }
+
+  async function submitAccountProfile(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const nextDisplayName = accountDisplayNameInput.trim();
+    if (!nextDisplayName) {
+      setAccountProfileError('Tên hiển thị không được để trống.');
+      return;
+    }
+
+    setAccountProfileSubmitting(true);
+    setAccountProfileMessage('');
+    setAccountProfileError('');
+    try {
+      await updateDisplayName(nextDisplayName);
+      setAccountProfileMessage('Đã cập nhật tên hiển thị.');
+    } catch (err) {
+      setAccountProfileError(
+        err instanceof Error ? err.message : 'Không thể cập nhật tên hiển thị. Vui lòng thử lại.',
+      );
+    } finally {
+      setAccountProfileSubmitting(false);
+    }
+  }
+
+  async function submitPasswordChange(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
+      setPasswordError('Vui lòng nhập đầy đủ thông tin mật khẩu.');
+      return;
+    }
+    if (!isPasswordPolicySatisfied(passwordForm.newPassword)) {
+      setPasswordError('Mật khẩu mới chưa đáp ứng đủ gợi ý bảo mật.');
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError('Mật khẩu nhập lại không khớp.');
+      return;
+    }
+
+    setPasswordSubmitting(true);
+    setPasswordMessage('');
+    setPasswordError('');
+    try {
+      await changePassword(passwordForm.currentPassword, passwordForm.newPassword);
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPasswordMessage('Đã đổi mật khẩu.');
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : 'Không thể đổi mật khẩu. Vui lòng thử lại.',
+      );
+    } finally {
+      setPasswordSubmitting(false);
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <NavContent
           displayName={displayName}
           departmentId={departmentId}
-          onLogout={logout}
           onNavigate={() => navigate('/')}
         />
       </aside>
@@ -316,7 +415,6 @@ export function DocumentDetailPage() {
             <NavContent
               displayName={displayName}
               departmentId={departmentId}
-              onLogout={logout}
               onNavigate={() => {
                 setMobileNavOpen(false);
                 navigate('/');
@@ -343,12 +441,232 @@ export function DocumentDetailPage() {
           <button className="icon-button notification-button" aria-label="Thông báo">
             <Bell size={19} />
           </button>
-          <button className="account-button" onClick={logout} title="Đăng xuất">
-            <CircleUserRound size={20} />
-            <span>{displayName || toInitials(displayName)}</span>
-            <ChevronDown size={15} />
-          </button>
+          <div className="account-menu-wrapper">
+            <button
+              className="account-button"
+              aria-label={`Mở tài khoản ${displayName || toInitials(displayName)}`}
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              title="Mở tài khoản"
+            >
+              <CircleUserRound size={20} />
+              <span>{displayName || toInitials(displayName)}</span>
+              <ChevronDown size={15} />
+            </button>
+            {accountMenuOpen && (
+              <div className="account-menu" role="menu" aria-label="Tài khoản">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={openAccountInfoDialog}
+                >
+                  <CircleUserRound size={16} />
+                  Thông tin tài khoản
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={openPasswordDialog}
+                >
+                  <KeyRound size={16} />
+                  Đổi mật khẩu
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    logout();
+                  }}
+                >
+                  <LogOut size={16} />
+                  Đăng xuất
+                </button>
+              </div>
+            )}
+          </div>
         </header>
+
+        {accountDialog === 'INFO' && (
+          <div className="share-modal-backdrop" role="presentation">
+            <form
+              className="share-modal account-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="detail-account-info-heading"
+              onSubmit={(event) => void submitAccountProfile(event)}
+            >
+              <button
+                className="icon-button share-modal-close"
+                type="button"
+                onClick={() => setAccountDialog(null)}
+                disabled={accountProfileSubmitting}
+                aria-label="Đóng thông tin tài khoản"
+                title="Đóng"
+              >
+                <X size={18} />
+              </button>
+              <div className="share-modal-heading">
+                <span>Tài khoản</span>
+                <h2 id="detail-account-info-heading">Thông tin tài khoản</h2>
+              </div>
+              <dl className="account-info-list">
+                <div>
+                  <dt>Tên hiển thị</dt>
+                  <dd>
+                    <input
+                      value={accountDisplayNameInput}
+                      onChange={(event) => setAccountDisplayNameInput(event.target.value)}
+                      disabled={accountProfileSubmitting}
+                      aria-label="Tên hiển thị"
+                      required
+                    />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Email</dt>
+                  <dd>{currentUser?.email ?? 'Chưa có email'}</dd>
+                </div>
+                <div>
+                  <dt>Phòng ban</dt>
+                  <dd>{accountDepartmentLabel || 'Chưa có phòng ban'}</dd>
+                </div>
+                <div>
+                  <dt>Vai trò</dt>
+                  <dd>{accountRoleLabel}</dd>
+                </div>
+              </dl>
+              {accountProfileMessage && (
+                <p className="upload-status upload-status--success">{accountProfileMessage}</p>
+              )}
+              {accountProfileError && (
+                <p className="upload-status upload-status--error" role="alert">
+                  {accountProfileError}
+                </p>
+              )}
+              <div className="share-modal-actions">
+                <button
+                  className="primary-action"
+                  type="submit"
+                  disabled={accountProfileSubmitting}
+                >
+                  {accountProfileSubmitting ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </button>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={() => setAccountDialog(null)}
+                  disabled={accountProfileSubmitting}
+                >
+                  Đóng
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {accountDialog === 'PASSWORD' && (
+          <div className="share-modal-backdrop" role="presentation">
+            <form
+              className="share-modal account-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="detail-change-password-heading"
+              onSubmit={(event) => void submitPasswordChange(event)}
+            >
+              <button
+                className="icon-button share-modal-close"
+                type="button"
+                onClick={() => setAccountDialog(null)}
+                disabled={passwordSubmitting}
+                aria-label="Đóng đổi mật khẩu"
+                title="Đóng"
+              >
+                <X size={18} />
+              </button>
+              <div className="share-modal-heading">
+                <span>Tài khoản</span>
+                <h2 id="detail-change-password-heading">Đổi mật khẩu</h2>
+              </div>
+              <div className="account-password-grid">
+                <label>
+                  <span>Mật khẩu hiện tại</span>
+                  <input
+                    type="password"
+                    value={passwordForm.currentPassword}
+                    onChange={(event) =>
+                      setPasswordForm((form) => ({
+                        ...form,
+                        currentPassword: event.target.value,
+                      }))
+                    }
+                    disabled={passwordSubmitting}
+                    autoComplete="current-password"
+                    required
+                  />
+                </label>
+                <label>
+                  <span>Mật khẩu mới</span>
+                  <input
+                    type="password"
+                    value={passwordForm.newPassword}
+                    onChange={(event) =>
+                      setPasswordForm((form) => ({ ...form, newPassword: event.target.value }))
+                    }
+                    disabled={passwordSubmitting}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+                <PasswordRequirementHints
+                  password={passwordForm.newPassword}
+                  confirmation={passwordForm.confirmPassword}
+                />
+                <label>
+                  <span>Nhập lại mật khẩu mới</span>
+                  <input
+                    type="password"
+                    value={passwordForm.confirmPassword}
+                    onChange={(event) =>
+                      setPasswordForm((form) => ({ ...form, confirmPassword: event.target.value }))
+                    }
+                    disabled={passwordSubmitting}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </label>
+              </div>
+              {passwordMessage && (
+                <p className="upload-status upload-status--success">{passwordMessage}</p>
+              )}
+              {passwordError && (
+                <p className="upload-status upload-status--error" role="alert">
+                  {passwordError}
+                </p>
+              )}
+              <div className="share-modal-actions">
+                <button
+                  className="primary-action"
+                  type="submit"
+                  disabled={passwordSubmitting}
+                >
+                  {passwordSubmitting ? 'Đang đổi...' : 'Đổi mật khẩu'}
+                </button>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  onClick={() => setAccountDialog(null)}
+                  disabled={passwordSubmitting}
+                >
+                  Đóng
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         <section className="workspace detail-workspace" aria-labelledby="detail-title">
           <button className="detail-back" onClick={() => navigate('/')}>

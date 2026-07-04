@@ -21,7 +21,13 @@ import {
   type ReactNode,
 } from 'react';
 import { apiFetch, ApiRequestError } from '../../lib/api-client';
-import { getCurrentAccessToken, signIn as cognitoSignIn, signOut as cognitoSignOut } from '../../lib/cognito';
+import {
+  changeCurrentUserPassword,
+  getCurrentAccessToken,
+  signIn as cognitoSignIn,
+  signOut as cognitoSignOut,
+  updateCurrentUserDisplayName,
+} from '../../lib/cognito';
 import type { AuthState, CurrentUser } from '../../types/auth';
 
 // ---------------------------------------------------------------------------
@@ -63,6 +69,8 @@ const initialState: AuthState = {
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  updateDisplayName: (displayName: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -134,8 +142,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'LOGOUT' });
   }, []);
 
+  const updateDisplayName = useCallback(
+    async (displayName: string): Promise<void> => {
+      const normalized = displayName.trim();
+      if (!normalized || !state.currentUser) return;
+      await updateCurrentUserDisplayName(normalized);
+      dispatch({
+        type: 'AUTHENTICATED',
+        user: { ...state.currentUser, displayName: normalized },
+      });
+    },
+    [state.currentUser],
+  );
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<void> => {
+      await changeCurrentUserPassword(currentPassword, newPassword);
+    },
+    [],
+  );
+
   return (
-    <AuthContext.Provider value={{ ...state, login, logout }}>
+    <AuthContext.Provider value={{ ...state, login, logout, updateDisplayName, changePassword }}>
       {children}
     </AuthContext.Provider>
   );

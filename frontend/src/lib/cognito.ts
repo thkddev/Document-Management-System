@@ -12,6 +12,7 @@
 import {
   AuthenticationDetails,
   CognitoUser,
+  CognitoUserAttribute,
   CognitoUserPool,
   type CognitoUserSession,
 } from 'amazon-cognito-identity-js';
@@ -66,6 +67,40 @@ export function mapCognitoAuthFailure(err: { code?: string; message?: string }):
   }
 
   return new AuthError(message, code);
+}
+
+function mapCognitoAccountFailure(err: { code?: string; message?: string }): AuthError {
+  const code = err.code ?? 'UnknownError';
+  const detail = err.message?.toLocaleLowerCase('en') ?? '';
+  let message = 'Không thể cập nhật tài khoản. Vui lòng thử lại.';
+
+  if (code === 'NotAuthorizedException') {
+    message = 'Mật khẩu hiện tại không đúng.';
+  } else if (code === 'InvalidPasswordException') {
+    message = 'Mật khẩu mới không đúng chính sách bảo mật.';
+  } else if (code === 'LimitExceededException' || detail.includes('attempt')) {
+    message = 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau.';
+  }
+
+  return new AuthError(message, code);
+}
+
+function getCurrentSessionUser(): Promise<CognitoUser> {
+  return new Promise((resolve, reject) => {
+    const user = getPool().getCurrentUser();
+    if (!user) {
+      reject(new AuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'NoCurrentUser'));
+      return;
+    }
+
+    user.getSession((err: Error | null, session: CognitoUserSession | null) => {
+      if (err || !session || !session.isValid()) {
+        reject(new AuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 'InvalidSession'));
+        return;
+      }
+      resolve(user);
+    });
+  });
 }
 
 /** Đăng nhập bằng email và mật khẩu. Trả ID token khi thành công. */
@@ -127,6 +162,36 @@ export function signOut(): void {
 }
 
 /** Kiểm tra có session hợp lệ đang tồn tại không (không gọi network). */
+export async function updateCurrentUserDisplayName(displayName: string): Promise<void> {
+  const user = await getCurrentSessionUser();
+  await new Promise<void>((resolve, reject) => {
+    const attribute = new CognitoUserAttribute({ Name: 'name', Value: displayName.trim() });
+    user.updateAttributes([attribute], (err) => {
+      if (err) {
+        reject(mapCognitoAccountFailure(err));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const user = await getCurrentSessionUser();
+  await new Promise<void>((resolve, reject) => {
+    user.changePassword(currentPassword, newPassword, (err) => {
+      if (err) {
+        reject(mapCognitoAccountFailure(err));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
 export async function hasValidSession(): Promise<boolean> {
   const token = await getCurrentAccessToken();
   return token !== null;

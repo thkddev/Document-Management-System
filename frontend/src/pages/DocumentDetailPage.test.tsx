@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   revokeDepartmentShare: vi.fn(),
   createDownloadIntent: vi.fn(),
   triggerBrowserDownload: vi.fn(),
+  updateDisplayName: vi.fn(),
+  changePassword: vi.fn(),
   currentUser: {
     userId: 'user-1',
     email: 'user@example.com',
@@ -24,6 +26,8 @@ vi.mock('../features/auth/AuthContext', () => ({
   useAuth: () => ({
     currentUser: mocks.currentUser,
     logout: vi.fn(),
+    updateDisplayName: mocks.updateDisplayName,
+    changePassword: mocks.changePassword,
   }),
 }));
 
@@ -79,6 +83,8 @@ describe('DocumentDetailPage', () => {
     mocks.revokeDepartmentShare.mockReset();
     mocks.createDownloadIntent.mockReset();
     mocks.triggerBrowserDownload.mockReset();
+    mocks.updateDisplayName.mockReset();
+    mocks.changePassword.mockReset();
     mocks.getDocumentDetail.mockResolvedValue(detail);
     mocks.listDocumentAuditEvents.mockResolvedValue([
       {
@@ -249,6 +255,43 @@ describe('DocumentDetailPage', () => {
         'Chưa tải được lịch sử hoạt động. Vui lòng kiểm tra backend đã deploy route audit-events.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('cập nhật hồ sơ và đổi mật khẩu từ menu tài khoản', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: detail.title });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tài khoản Duy Admin' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Thông tin tài khoản/ }));
+    fireEvent.change(screen.getByLabelText('Tên hiển thị'), { target: { value: 'Tên mới' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await vi.waitFor(() => expect(mocks.updateDisplayName).toHaveBeenCalledWith('Tên mới'));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở tài khoản Duy Admin' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Đổi mật khẩu/ }));
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), {
+      target: { value: 'OldPass123!' },
+    });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), {
+      target: { value: 'NewPass123!' },
+    });
+    fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), {
+      target: { value: 'Mismatch123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+
+    expect(await screen.findByText('Mật khẩu nhập lại không khớp.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), {
+      target: { value: 'NewPass123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+
+    await vi.waitFor(() =>
+      expect(mocks.changePassword).toHaveBeenCalledWith('OldPass123!', 'NewPass123!'),
+    );
   });
 
 });

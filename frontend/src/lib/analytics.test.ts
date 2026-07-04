@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 
@@ -61,12 +61,12 @@ describe('analytics client', () => {
       departmentId: 'TECH',
       classification: 'INTERNAL',
       date: '2026-07-02',
-      actorEmail: 'thkd811@gmail.com',
+      actorEmail: 'admin@example.com',
       limit: 20,
     });
 
     expect(apiFetch).toHaveBeenCalledWith(
-      '/analytics/events?days=7&departmentId=TECH&classification=INTERNAL&eventType=DOCUMENT_DOWNLOAD_REQUESTED&date=2026-07-02&actorEmail=thkd811%40gmail.com&limit=20',
+      '/analytics/events?days=7&departmentId=TECH&classification=INTERNAL&eventType=DOCUMENT_DOWNLOAD_REQUESTED&date=2026-07-02&actorEmail=admin%40example.com&limit=20',
     );
   });
 });

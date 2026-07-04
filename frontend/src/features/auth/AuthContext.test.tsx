@@ -15,11 +15,15 @@ import type { CurrentUser } from '../../types/auth';
 const mockGetCurrentAccessToken = vi.fn();
 const mockSignIn = vi.fn();
 const mockSignOut = vi.fn();
+const mockUpdateCurrentUserDisplayName = vi.fn();
+const mockChangeCurrentUserPassword = vi.fn();
 
 vi.mock('../../lib/cognito', () => ({
+  changeCurrentUserPassword: (...args: unknown[]) => mockChangeCurrentUserPassword(...args),
   getCurrentAccessToken: () => mockGetCurrentAccessToken(),
   signIn: (...args: unknown[]) => mockSignIn(...args),
   signOut: () => mockSignOut(),
+  updateCurrentUserDisplayName: (...args: unknown[]) => mockUpdateCurrentUserDisplayName(...args),
   hasValidSession: vi.fn(),
   AuthError: class AuthError extends Error {
     code: string;
@@ -184,5 +188,62 @@ describe('AuthProvider', () => {
 
     expect(screen.getByTestId('status').textContent).toBe('unauthenticated');
     expect(mockSignOut).toHaveBeenCalled();
+  });
+  it('cập nhật tên hiển thị trong state sau khi Cognito lưu thành công', async () => {
+    mockGetCurrentAccessToken.mockResolvedValueOnce('valid-token');
+    mockApiFetch.mockResolvedValueOnce(mockUser);
+    mockUpdateCurrentUserDisplayName.mockResolvedValueOnce(undefined);
+
+    let updateDisplayNameFn!: (displayName: string) => Promise<void>;
+
+    function ProfileTrigger() {
+      const { updateDisplayName } = useAuth();
+      updateDisplayNameFn = updateDisplayName;
+      return null;
+    }
+
+    render(
+      <AuthProvider>
+        <AuthStateDisplay />
+        <ProfileTrigger />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+
+    await act(async () => {
+      await updateDisplayNameFn('Tên mới');
+    });
+
+    expect(mockUpdateCurrentUserDisplayName).toHaveBeenCalledWith('Tên mới');
+    expect(screen.getByTestId('displayName').textContent).toBe('Tên mới');
+  });
+
+  it('đổi mật khẩu qua Cognito', async () => {
+    mockGetCurrentAccessToken.mockResolvedValueOnce('valid-token');
+    mockApiFetch.mockResolvedValueOnce(mockUser);
+    mockChangeCurrentUserPassword.mockResolvedValueOnce(undefined);
+
+    let changePasswordFn!: (currentPassword: string, newPassword: string) => Promise<void>;
+
+    function PasswordTrigger() {
+      const { changePassword } = useAuth();
+      changePasswordFn = changePassword;
+      return null;
+    }
+
+    render(
+      <AuthProvider>
+        <PasswordTrigger />
+      </AuthProvider>,
+    );
+
+    await act(async () => {
+      await changePasswordFn('OldPass123!', 'NewPass123!');
+    });
+
+    expect(mockChangeCurrentUserPassword).toHaveBeenCalledWith('OldPass123!', 'NewPass123!');
   });
 });

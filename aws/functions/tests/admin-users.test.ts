@@ -1,4 +1,4 @@
-import {
+﻿import {
   AdminAddUserToGroupCommand,
   AdminCreateUserCommand,
   AdminDisableUserCommand,
@@ -31,7 +31,7 @@ describe('admin users service', () => {
               Username: 'username-1',
               Attributes: [
                 { Name: 'sub', Value: 'user-1' },
-                { Name: 'email', Value: 'THKD811@GMAIL.COM' },
+                { Name: 'email', Value: 'ADMIN@EXAMPLE.COM' },
                 { Name: 'name', Value: 'Duy Admin' },
                 { Name: 'custom:departmentId', Value: 'TECH' },
               ],
@@ -66,7 +66,7 @@ describe('admin users service', () => {
       {
         id: 'user-1',
         name: 'Duy Admin',
-        email: 'thkd811@gmail.com',
+        email: 'admin@example.com',
         departmentId: 'TECH',
         roles: ['EMPLOYEE', 'SYSTEM_ADMIN'],
         status: 'CONFIRMED',
@@ -92,10 +92,10 @@ describe('admin users service', () => {
       if (command instanceof AdminCreateUserCommand) {
         return {
           User: {
-            Username: 'test123@gmail.com',
+            Username: 'employee@example.com',
             Attributes: [
               { Name: 'sub', Value: 'user-123' },
-              { Name: 'email', Value: 'test123@gmail.com' },
+              { Name: 'email', Value: 'employee@example.com' },
               { Name: 'name', Value: 'Test Employee' },
               { Name: 'custom:departmentId', Value: 'TECH' },
             ],
@@ -115,17 +115,17 @@ describe('admin users service', () => {
       createAdminUser(
         { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
         {
-          email: 'TEST123@GMAIL.COM ',
+          email: 'EMPLOYEE@EXAMPLE.COM ',
           name: ' Test Employee ',
           departmentId: 'tech',
           role: 'EMPLOYEE',
-          password: 'Duy8112004.@A',
+          password: 'ExamplePassw0rd!A',
         },
         { cognito: { send } as never, userPoolId: 'pool-1' },
       ),
     ).resolves.toMatchObject({
       id: 'user-123',
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       name: 'Test Employee',
       departmentId: 'TECH',
       roles: ['EMPLOYEE'],
@@ -149,11 +149,11 @@ describe('admin users service', () => {
       createAdminUser(
         { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
         {
-          email: 'test123@gmail.com',
+          email: 'employee@example.com',
           name: 'Test Employee',
           departmentId: 'TECH',
           role: 'EMPLOYEE',
-          password: 'Duy8112004.@A',
+          password: 'ExamplePassw0rd!A',
         },
         { cognito: { send } as never, userPoolId: 'pool-1' },
       ),
@@ -182,14 +182,14 @@ describe('admin users service', () => {
       updateAdminUser(
         { userId: 'admin-1', departmentId: 'TECH', roles: ['SYSTEM_ADMIN'] },
         {
-          email: ' TEST123@GMAIL.COM ',
+          email: ' EMPLOYEE@EXAMPLE.COM ',
           departmentId: 'hr',
           role: 'DEPARTMENT_ADMIN',
         },
         { cognito: { send } as never, userPoolId: 'pool-1' },
       ),
     ).resolves.toMatchObject({
-      email: 'test123@gmail.com',
+      email: 'employee@example.com',
       departmentId: 'HR',
       roles: ['DEPARTMENT_ADMIN'],
       status: 'UPDATED',
@@ -235,7 +235,7 @@ describe('admin users service', () => {
         {
           email: 'user@example.com',
           action: 'RESET_PASSWORD',
-          password: 'Duy8112004.@A',
+          password: 'ExamplePassw0rd!A',
         },
         { cognito: { send } as never, userPoolId: 'pool-1' },
       ),
