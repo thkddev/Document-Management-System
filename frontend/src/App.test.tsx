@@ -651,6 +651,17 @@ describe('App', () => {
     );
   }
 
+  function openDepartmentsView() {
+    fireEvent.click(screen.getByRole('button', { name: 'Phòng ban' }));
+  }
+
+  function getDepartmentOpenButton(label: string) {
+    return (
+      screen.queryByTitle(`Mở tài liệu phòng ${label}`) ??
+      screen.getByRole('button', { name: new RegExp(label) })
+    );
+  }
+
   it('hiển thị dashboard với tài liệu từ API', async () => {
     renderApp();
 
@@ -1438,12 +1449,21 @@ describe('App', () => {
   });
 
   it('lọc tài liệu theo phòng ban từ sidebar', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
     mocks.listDocuments.mockResolvedValue([readyDocument, scanningDocument, rejectedDocument]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
-    fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
+    openDepartmentsView();
+    expect(screen.getByRole('heading', { name: 'Tài liệu theo phòng ban' })).toBeInTheDocument();
+    expect(getDepartmentOpenButton('Nhân sự')).toBeEnabled();
+    expect(getDepartmentOpenButton('Kỹ thuật')).toBeEnabled();
+
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Nhân sự' }),
@@ -1455,7 +1475,8 @@ describe('App', () => {
     expect(screen.queryByText('Báo cáo tuần kỹ thuật')).not.toBeInTheDocument();
     expect(screen.queryByText('Tài liệu định dạng lỗi')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Kỹ thuật/ }));
+    openDepartmentsView();
+    fireEvent.click(getDepartmentOpenButton('Kỹ thuật'));
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Kỹ thuật' }),
@@ -1464,13 +1485,120 @@ describe('App', () => {
     expect(screen.queryByText('Quy trình toàn công ty')).not.toBeInTheDocument();
   });
 
-  it('bỏ lọc phòng ban khi chuyển sang tất cả tài liệu', async () => {
+  it('chỉ cho nhân viên mở phòng ban của chính mình', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      departmentId: 'HR',
+      roles: ['EMPLOYEE'],
+    };
     mocks.listDocuments.mockResolvedValue([readyDocument, scanningDocument, rejectedDocument]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
-    fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
+    openDepartmentsView();
+
+    expect(getDepartmentOpenButton('Nhân sự')).toBeEnabled();
+    expect(getDepartmentOpenButton('Kỹ thuật')).toBeDisabled();
+    expect(getDepartmentOpenButton('Kinh doanh')).toBeDisabled();
+
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Tài liệu phòng Nhân sự' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Quy trình toàn công ty')).toBeInTheDocument();
+    expect(screen.queryByText('Báo cáo tuần kỹ thuật')).not.toBeInTheDocument();
+  });
+
+  it('cho System Admin tạo phòng ban trên trang phòng ban', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    openDepartmentsView();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo phòng ban' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Tạo phòng ban' });
+    fireEvent.change(within(dialog).getByLabelText('Mã phòng ban'), {
+      target: { value: 'FIN' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Tên phòng ban'), {
+      target: { value: 'Tài chính' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo phòng ban' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Tạo phòng ban' })).not.toBeInTheDocument();
+    expect(screen.getByText('Đã tạo phòng ban Tài chính.')).toBeInTheDocument();
+    expect(getDepartmentOpenButton('Tài chính')).toBeEnabled();
+    expect(window.localStorage.getItem('dms:custom-departments')).toContain('FIN');
+  });
+
+  it('cho System Admin sửa và xóa phòng ban tự tạo', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
+    window.localStorage.setItem(
+      'dms:custom-departments',
+      JSON.stringify([{ id: 'FIN', label: 'Tài chính' }]),
+    );
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    openDepartmentsView();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở thao tác phòng Tài chính' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đổi tên / mã' }));
+
+    const editDialog = screen.getByRole('dialog', { name: 'Chỉnh sửa phòng ban' });
+    fireEvent.change(within(editDialog).getByLabelText('Mã phòng ban'), {
+      target: { value: 'OPS' },
+    });
+    fireEvent.change(within(editDialog).getByLabelText('Tên phòng ban'), {
+      target: { value: 'Vận hành' },
+    });
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Lưu thay đổi' }));
+
+    expect(screen.getByText('Đã cập nhật phòng ban Vận hành.')).toBeInTheDocument();
+    expect(getDepartmentOpenButton('Vận hành')).toBeEnabled();
+    expect(screen.queryByText('Tài chính')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở thao tác phòng Vận hành' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Xóa phòng ban' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa phòng ban' }));
+
+    expect(screen.getByText('Đã xóa phòng ban Vận hành.')).toBeInTheDocument();
+    expect(screen.queryByTitle('Mở tài liệu phòng Vận hành')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('dms:custom-departments')).toBe('[]');
+  });
+
+  it('ẩn nút tạo phòng ban với nhân viên thường', async () => {
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    openDepartmentsView();
+
+    expect(screen.queryByRole('button', { name: 'Tạo phòng ban' })).not.toBeInTheDocument();
+  });
+
+  it('bỏ lọc phòng ban khi chuyển sang tất cả tài liệu', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
+    mocks.listDocuments.mockResolvedValue([readyDocument, scanningDocument, rejectedDocument]);
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    openDepartmentsView();
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
     expect(screen.queryByText('Báo cáo tuần kỹ thuật')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tất cả tài liệu' }));
@@ -1482,12 +1610,17 @@ describe('App', () => {
   });
 
   it('hiển thị trạng thái rỗng theo phòng ban được chọn', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
     mocks.listDocuments.mockResolvedValue([readyDocument]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
-    fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
+    openDepartmentsView();
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
 
     expect(screen.getByText('Chưa có tài liệu phòng Nhân sự')).toBeInTheDocument();
     expect(
@@ -1496,12 +1629,17 @@ describe('App', () => {
   });
 
   it('kết hợp lọc phòng ban với trạng thái, phân loại và phạm vi', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
     mocks.listDocuments.mockResolvedValue([readyDocument, scanningDocument, rejectedDocument]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
-    fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
+    openDepartmentsView();
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
     expect(screen.getByText('Đang xem tài liệu phòng Nhân sự')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Trạng thái'), {
@@ -1527,6 +1665,10 @@ describe('App', () => {
   });
 
   it('quay về trang đầu khi đổi phòng ban', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
     const hrDocuments = Array.from({ length: 15 }, (_, index) =>
       makeDocument(101 + index, {
         title: `Tài liệu nhân sự ${String(index + 1).padStart(2, '0')}`,
@@ -1551,7 +1693,8 @@ describe('App', () => {
     expect(screen.getByText('Trang 2 / 3')).toBeInTheDocument();
     expect(screen.getByText('Tài liệu nhân sự 11')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Nhân sự/ }));
+    openDepartmentsView();
+    fireEvent.click(getDepartmentOpenButton('Nhân sự'));
 
     expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
     expect(screen.getByText('Tài liệu nhân sự 01')).toBeInTheDocument();

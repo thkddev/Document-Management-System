@@ -5,6 +5,7 @@ import {
   Archive,
   BarChart3,
   Bell,
+  Building2,
   ChevronDown,
   ChevronRight,
   CircleUserRound,
@@ -86,6 +87,7 @@ type MainView =
   | 'SHARED_DOCUMENTS'
   | 'RECENT_DOCUMENTS'
   | 'BOOKMARKED_DOCUMENTS'
+  | 'DEPARTMENTS'
   | 'DEPARTMENT_DOCUMENTS'
   | 'ADMIN'
   | 'ADMIN_AUDIT'
@@ -319,6 +321,7 @@ const navItems = [
   { label: 'Tổng quan', icon: FolderKanban, view: 'OVERVIEW' as MainView },
   { label: 'Tất cả tài liệu', icon: Files, view: 'ALL_DOCUMENTS' as MainView },
   { label: 'Được chia sẻ', icon: Users, view: 'SHARED_DOCUMENTS' as MainView },
+  { label: 'Phòng ban', icon: Building2, view: 'DEPARTMENTS' as MainView },
   { label: 'Gần đây', icon: Clock3, view: 'RECENT_DOCUMENTS' as MainView },
   { label: 'Đã đánh dấu', icon: Star, view: 'BOOKMARKED_DOCUMENTS' as MainView },
 ];
@@ -329,9 +332,12 @@ export const departmentOptions = [
   { id: 'SA', label: 'Kinh doanh' },
 ] as const;
 
-type DepartmentId = (typeof departmentOptions)[number]['id'];
+interface DepartmentOption {
+  id: string;
+  label: string;
+}
 
-const defaultDepartmentCounts: Record<DepartmentId, number> = { HR: 0, TECH: 0, SA: 0 };
+type DepartmentId = string;
 
 function departmentLabelFor(departmentId: string): string {
   return (
@@ -1167,6 +1173,8 @@ const documentPageSizeOptions = [10, 20, 50] as const;
 const adminAuditPageSize = 10;
 const seenNotificationsStorageKey = 'dms:seen-notifications';
 const bookmarkedDocumentsStorageKey = 'dms:bookmarked-documents';
+const customDepartmentsStorageKey = 'dms:custom-departments';
+const departmentLabelOverridesStorageKey = 'dms:department-label-overrides';
 const storageQuotaBytes = 50 * 1024 ** 3;
 
 const processingStatuses = new Set<DocumentStatus>([
@@ -1236,6 +1244,77 @@ function persistBookmarkedDocumentIds(ids: ReadonlySet<string>): void {
   }
 }
 
+function readCustomDepartments(): DepartmentOption[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(customDepartmentsStorageKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is DepartmentOption =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as DepartmentOption).id === 'string' &&
+          typeof (item as DepartmentOption).label === 'string',
+      )
+      .map((department) => ({
+        id: department.id.trim().toUpperCase(),
+        label: department.label.trim(),
+      }))
+      .filter((department) => department.id && department.label);
+  } catch {
+    return [];
+  }
+}
+
+function persistCustomDepartments(departments: DepartmentOption[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(customDepartmentsStorageKey, JSON.stringify(departments));
+  } catch {
+    // Custom departments are a frontend-only convenience until the backend registry is added.
+  }
+}
+
+function readDepartmentLabelOverrides(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(departmentLabelOverridesStorageKey);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.entries(parsed).reduce<Record<string, string>>((overrides, [key, value]) => {
+      if (typeof value !== 'string') return overrides;
+      const departmentId = key.trim().toUpperCase();
+      const label = value.trim();
+      if (departmentId && label) overrides[departmentId] = label;
+      return overrides;
+    }, {});
+  } catch {
+    return {};
+  }
+}
+
+function persistDepartmentLabelOverrides(overrides: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(departmentLabelOverridesStorageKey, JSON.stringify(overrides));
+  } catch {
+    // Department labels are local UI metadata for now.
+  }
+}
+
+function departmentShortCode(departmentId: string): string {
+  if (departmentId === 'TECH') return 'TE';
+  return departmentId.slice(0, 2).toUpperCase();
+}
+
+function isDefaultDepartmentId(departmentId: string): boolean {
+  return departmentOptions.some((department) => department.id === departmentId);
+}
+
 function inferContentType(file: File): string {
   if (file.type) return file.type;
   const lowerName = file.name.toLowerCase();
@@ -1272,11 +1351,8 @@ export function NavContent({
   onNavigate,
   activeView = 'OVERVIEW',
   onViewChange,
-  selectedDepartmentId,
-  onDepartmentSelect,
   displayName,
   departmentId,
-  departmentCounts = defaultDepartmentCounts,
   sharedCount = 0,
   storageUsedBytes = 0,
   storageQuotaBytes = 50 * 1024 ** 3,
@@ -1286,11 +1362,8 @@ export function NavContent({
   onNavigate?: () => void;
   activeView?: MainView;
   onViewChange?: (view: MainView) => void;
-  selectedDepartmentId?: DepartmentId | null;
-  onDepartmentSelect?: (departmentId: DepartmentId) => void;
   displayName: string;
   departmentId: string;
-  departmentCounts?: Record<DepartmentId, number>;
   sharedCount?: number;
   storageUsedBytes?: number;
   storageQuotaBytes?: number;
@@ -1329,7 +1402,12 @@ export function NavContent({
           {navItems.map(({ label, icon: Icon, view }) => (
             <li key={label}>
               <button
-                className={view === activeView ? 'nav-link is-active' : 'nav-link'}
+                className={
+                  view === activeView ||
+                  (view === 'DEPARTMENTS' && activeView === 'DEPARTMENT_DOCUMENTS')
+                    ? 'nav-link is-active'
+                    : 'nav-link'
+                }
                 onClick={() => {
                   if (view) {
                     onViewChange?.(view);
@@ -1395,28 +1473,6 @@ export function NavContent({
         )}
       </nav>
 
-      <div className="cabinet-section">
-        <p className="nav-eyebrow">Phòng ban</p>
-        {departmentOptions.map((department) => (
-          <button
-            className={
-              activeView === 'DEPARTMENT_DOCUMENTS' && selectedDepartmentId === department.id
-                ? 'cabinet-row is-active'
-                : 'cabinet-row'
-            }
-            key={department.id}
-            onClick={() => {
-              onDepartmentSelect?.(department.id);
-              onNavigate?.();
-            }}
-          >
-            <span className="cabinet-code">{department.id === 'TECH' ? 'TE' : department.id}</span>
-            {department.label}
-            <span>{departmentCounts[department.id]}</span>
-          </button>
-        ))}
-      </div>
-
       <div className="storage-note">
         <div className="storage-note__heading">
           <span>Dung lượng</span>
@@ -1446,6 +1502,23 @@ export function App() {
   const navigate = useNavigate();
   const [activeView, setActiveView] = useState<MainView>('OVERVIEW');
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<DepartmentId | null>(null);
+  const [customDepartments, setCustomDepartments] =
+    useState<DepartmentOption[]>(readCustomDepartments);
+  const [departmentLabelOverrides, setDepartmentLabelOverrides] = useState<Record<string, string>>(
+    readDepartmentLabelOverrides,
+  );
+  const [createDepartmentOpen, setCreateDepartmentOpen] = useState(false);
+  const [createDepartmentCode, setCreateDepartmentCode] = useState('');
+  const [createDepartmentName, setCreateDepartmentName] = useState('');
+  const [createDepartmentError, setCreateDepartmentError] = useState('');
+  const [createDepartmentMessage, setCreateDepartmentMessage] = useState('');
+  const [openDepartmentMenuId, setOpenDepartmentMenuId] = useState<string | null>(null);
+  const [editingDepartment, setEditingDepartment] = useState<DepartmentOption | null>(null);
+  const [editDepartmentCode, setEditDepartmentCode] = useState('');
+  const [editDepartmentName, setEditDepartmentName] = useState('');
+  const [editDepartmentError, setEditDepartmentError] = useState('');
+  const [deletingDepartment, setDeletingDepartment] = useState<DepartmentOption | null>(null);
+  const [deleteDepartmentError, setDeleteDepartmentError] = useState('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<DocumentStatusFilter>('ALL');
   const [classificationFilter, setClassificationFilter] =
@@ -1569,8 +1642,19 @@ export function App() {
   // currentUser luôn có giá trị khi App được render (ProtectedRoute đảm bảo điều này)
   const displayName = currentUser?.displayName ?? '';
   const departmentId = currentUser?.departmentId ?? '';
+  const allDepartmentOptions = useMemo(
+    () => [
+      ...departmentOptions.map((department) => ({
+        ...department,
+        label: departmentLabelOverrides[department.id] ?? department.label,
+      })),
+      ...customDepartments,
+    ],
+    [customDepartments, departmentLabelOverrides],
+  );
   const departmentLabel =
-    departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId;
+    allDepartmentOptions.find((department) => department.id === departmentId)?.label ??
+    departmentId;
   const accountRoleLabel =
     currentUser?.roles.map((role) => adminRoleLabels[role]).join(', ') || 'Nhân viên';
   const canPublishToAllEmployees = currentUser?.roles.includes('SYSTEM_ADMIN') ?? false;
@@ -1586,13 +1670,14 @@ export function App() {
   const isSharedView = activeView === 'SHARED_DOCUMENTS';
   const isRecentView = activeView === 'RECENT_DOCUMENTS';
   const isBookmarkedView = activeView === 'BOOKMARKED_DOCUMENTS';
+  const isDepartmentsView = activeView === 'DEPARTMENTS';
   const isDepartmentView = activeView === 'DEPARTMENT_DOCUMENTS';
   const isAdminView = activeView === 'ADMIN';
   const isAdminAuditView = activeView === 'ADMIN_AUDIT';
   const isAnalyticsView = activeView === 'ANALYTICS';
   const effectiveAnalyticsDepartmentId = canManageSystem ? analyticsDepartmentId : departmentId;
   const selectedDepartmentLabel =
-    departmentOptions.find((department) => department.id === selectedDepartmentId)?.label ??
+    allDepartmentOptions.find((department) => department.id === selectedDepartmentId)?.label ??
     'phòng ban';
   const documentViewContext = isSharedView
     ? 'Đang xem tài liệu được chia sẻ với bạn'
@@ -1614,34 +1699,38 @@ export function App() {
       ? 'Được chia sẻ với tôi'
       : isRecentView
         ? 'Gần đây'
-        : isBookmarkedView
-          ? 'Đã đánh dấu'
-          : isAdminView
-            ? 'Quản trị hệ thống'
-            : isAdminAuditView
-              ? 'Lịch sử quản trị'
-              : isAnalyticsView
-                ? 'Phân tích hệ thống'
-                : isDepartmentView
-                  ? `Tài liệu phòng ${selectedDepartmentLabel}`
-                  : 'Tất cả tài liệu';
+          : isBookmarkedView
+            ? 'Đã đánh dấu'
+            : isDepartmentsView
+              ? 'Phòng ban'
+              : isAdminView
+                ? 'Quản trị hệ thống'
+                : isAdminAuditView
+                  ? 'Lịch sử quản trị'
+                  : isAnalyticsView
+                    ? 'Phân tích hệ thống'
+                    : isDepartmentView
+                      ? `Tài liệu phòng ${selectedDepartmentLabel}`
+                      : 'Tất cả tài liệu';
   const pageDescription = isOverviewView
     ? 'Phiên bản, quyền truy cập và trạng thái kiểm tra được tập trung tại một nơi.'
     : isSharedView
       ? 'Các tài liệu bạn có quyền xem nhờ phạm vi chia sẻ.'
       : isRecentView
         ? 'Các tài liệu vừa được cập nhật, kiểm tra hoặc xử lý gần đây.'
-        : isBookmarkedView
-          ? 'Các tài liệu bạn đã lưu lại để truy cập nhanh.'
-          : isAdminView
-            ? 'Theo dõi người dùng, phòng ban và vai trò từ AWS Cognito.'
-            : isAdminAuditView
-              ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
-              : isAnalyticsView
-                ? 'Theo dõi xu hướng upload, tải xuống, chia sẻ và kiểm tra an toàn.'
-                : isDepartmentView
-                  ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
-                  : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
+          : isBookmarkedView
+            ? 'Các tài liệu bạn đã lưu lại để truy cập nhanh.'
+            : isDepartmentsView
+              ? 'Chọn phòng ban để xem tài liệu theo phạm vi quyền truy cập của bạn.'
+              : isAdminView
+                ? 'Theo dõi người dùng, phòng ban và vai trò từ AWS Cognito.'
+                : isAdminAuditView
+                  ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
+                  : isAnalyticsView
+                    ? 'Theo dõi xu hướng upload, tải xuống, chia sẻ và kiểm tra an toàn.'
+                    : isDepartmentView
+                      ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
+                      : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
   const analyticsSecuritySignals = analyticsSummary
     ? getAnalyticsSecuritySignals(analyticsSummary)
     : null;
@@ -1685,16 +1774,16 @@ export function App() {
   ).length;
   const departmentCounts = useMemo(
     () =>
-      departmentOptions.reduce(
+      allDepartmentOptions.reduce(
         (counts, department) => ({
           ...counts,
           [department.id]: documentSummaries.filter(
             (document) => document.departmentId === department.id,
           ).length,
         }),
-        { HR: 0, TECH: 0, SA: 0 } as Record<DepartmentId, number>,
+        {} as Record<DepartmentId, number>,
       ),
-    [documentSummaries],
+    [allDepartmentOptions, documentSummaries],
   );
   const sharedDocumentCount = documentSummaries.filter((document) =>
     isSharedDocument(document, departmentId),
@@ -2692,7 +2781,181 @@ export function App() {
     }
   }
 
+  function openCreateDepartmentDialog(): void {
+    clearDepartmentFeedback();
+    setCreateDepartmentCode('');
+    setCreateDepartmentName('');
+    setCreateDepartmentError('');
+    setCreateDepartmentOpen(true);
+  }
+
+  function closeCreateDepartmentDialog(): void {
+    setCreateDepartmentOpen(false);
+    setCreateDepartmentCode('');
+    setCreateDepartmentName('');
+    setCreateDepartmentError('');
+  }
+
+  function clearDepartmentFeedback(): void {
+    setCreateDepartmentMessage('');
+    setCreateDepartmentError('');
+    setEditDepartmentError('');
+    setDeleteDepartmentError('');
+  }
+
+  function handleCreateDepartmentSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const departmentCode = createDepartmentCode.trim().toUpperCase();
+    const departmentName = createDepartmentName.trim();
+
+    if (!/^[A-Z0-9_]{2,12}$/.test(departmentCode)) {
+      setCreateDepartmentError('Mã phòng ban cần 2-12 ký tự chữ hoa, số hoặc dấu gạch dưới.');
+      return;
+    }
+
+    if (departmentName.length < 2) {
+      setCreateDepartmentError('Tên phòng ban cần ít nhất 2 ký tự.');
+      return;
+    }
+
+    if (
+      allDepartmentOptions.some(
+        (department) =>
+          department.id.toLocaleLowerCase('en') === departmentCode.toLocaleLowerCase('en'),
+      )
+    ) {
+      setCreateDepartmentError('Mã phòng ban này đã tồn tại.');
+      return;
+    }
+
+    const nextDepartments = [...customDepartments, { id: departmentCode, label: departmentName }];
+    setCustomDepartments(nextDepartments);
+    persistCustomDepartments(nextDepartments);
+    setCreateDepartmentMessage(`Đã tạo phòng ban ${departmentName}.`);
+    closeCreateDepartmentDialog();
+  }
+
+  function toggleDepartmentMenu(departmentId: DepartmentId): void {
+    setOpenDepartmentMenuId((current) => (current === departmentId ? null : departmentId));
+  }
+
+  function closeDepartmentMenu(): void {
+    setOpenDepartmentMenuId(null);
+  }
+
+  function openEditDepartmentDialog(department: DepartmentOption): void {
+    clearDepartmentFeedback();
+    setEditingDepartment(department);
+    setEditDepartmentCode(department.id);
+    setEditDepartmentName(department.label);
+    setEditDepartmentError('');
+    setOpenDepartmentMenuId(null);
+  }
+
+  function closeEditDepartmentDialog(): void {
+    setEditingDepartment(null);
+    setEditDepartmentCode('');
+    setEditDepartmentName('');
+    setEditDepartmentError('');
+  }
+
+  function handleEditDepartmentSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (!editingDepartment) return;
+
+    const isDefaultDepartment = isDefaultDepartmentId(editingDepartment.id);
+    const nextDepartmentCode = editDepartmentCode.trim().toUpperCase();
+    const nextDepartmentName = editDepartmentName.trim();
+
+    if (nextDepartmentName.length < 2) {
+      setEditDepartmentError('Tên phòng ban cần ít nhất 2 ký tự.');
+      return;
+    }
+
+    if (!isDefaultDepartment) {
+      if (!/^[A-Z0-9_]{2,12}$/.test(nextDepartmentCode)) {
+        setEditDepartmentError('Mã phòng ban cần 2-12 ký tự chữ hoa, số hoặc dấu gạch dưới.');
+        return;
+      }
+
+      const isDuplicate = allDepartmentOptions.some(
+        (department) =>
+          department.id !== editingDepartment.id &&
+          department.id.toLocaleLowerCase('en') === nextDepartmentCode.toLocaleLowerCase('en'),
+      );
+      if (isDuplicate) {
+        setEditDepartmentError('Mã phòng ban này đã tồn tại.');
+        return;
+      }
+
+      const nextDepartments = customDepartments.map((department) =>
+        department.id === editingDepartment.id
+          ? { id: nextDepartmentCode, label: nextDepartmentName }
+          : department,
+      );
+      setCustomDepartments(nextDepartments);
+      persistCustomDepartments(nextDepartments);
+      if (selectedDepartmentId === editingDepartment.id) {
+        setSelectedDepartmentId(nextDepartmentCode);
+      }
+    } else {
+      const nextOverrides = {
+        ...departmentLabelOverrides,
+        [editingDepartment.id]: nextDepartmentName,
+      };
+      setDepartmentLabelOverrides(nextOverrides);
+      persistDepartmentLabelOverrides(nextOverrides);
+    }
+
+    setCreateDepartmentMessage(`Đã cập nhật phòng ban ${nextDepartmentName}.`);
+    closeEditDepartmentDialog();
+  }
+
+  function openDeleteDepartmentDialog(department: DepartmentOption): void {
+    clearDepartmentFeedback();
+    setDeletingDepartment(department);
+    setDeleteDepartmentError('');
+    setOpenDepartmentMenuId(null);
+  }
+
+  function closeDeleteDepartmentDialog(): void {
+    setDeletingDepartment(null);
+    setDeleteDepartmentError('');
+  }
+
+  function handleDeleteDepartment(): void {
+    if (!deletingDepartment) return;
+
+    if (isDefaultDepartmentId(deletingDepartment.id)) {
+      setDeleteDepartmentError('Không thể xóa phòng ban mặc định.');
+      return;
+    }
+
+    if ((departmentCounts[deletingDepartment.id] ?? 0) > 0) {
+      setDeleteDepartmentError('Không thể xóa phòng ban đang có tài liệu.');
+      return;
+    }
+
+    const nextDepartments = customDepartments.filter(
+      (department) => department.id !== deletingDepartment.id,
+    );
+    setCustomDepartments(nextDepartments);
+    persistCustomDepartments(nextDepartments);
+    if (selectedDepartmentId === deletingDepartment.id) {
+      setSelectedDepartmentId(null);
+      setActiveView('DEPARTMENTS');
+    }
+    setCreateDepartmentMessage(`Đã xóa phòng ban ${deletingDepartment.label}.`);
+    closeDeleteDepartmentDialog();
+  }
+
   function handleDepartmentSelect(nextDepartmentId: DepartmentId): void {
+    closeDepartmentMenu();
+    if (!canManageSystem && nextDepartmentId !== departmentId) {
+      setActiveView('DEPARTMENTS');
+      setSelectedDepartmentId(null);
+      return;
+    }
     setSelectedDepartmentId(nextDepartmentId);
     setActiveView('DEPARTMENT_DOCUMENTS');
   }
@@ -2801,11 +3064,8 @@ export function App() {
         <NavContent
           activeView={activeView}
           onViewChange={handleViewChange}
-          selectedDepartmentId={selectedDepartmentId}
-          onDepartmentSelect={handleDepartmentSelect}
           displayName={displayName}
           departmentId={departmentId}
-          departmentCounts={departmentCounts}
           sharedCount={sharedDocumentCount}
           storageUsedBytes={storageUsedBytes}
           storageQuotaBytes={storageQuotaBytes}
@@ -2832,11 +3092,8 @@ export function App() {
             <NavContent
               activeView={activeView}
               onViewChange={handleViewChange}
-              selectedDepartmentId={selectedDepartmentId}
-              onDepartmentSelect={handleDepartmentSelect}
               displayName={displayName}
               departmentId={departmentId}
-              departmentCounts={departmentCounts}
               sharedCount={sharedDocumentCount}
               storageUsedBytes={storageUsedBytes}
               storageQuotaBytes={storageQuotaBytes}
@@ -4783,7 +5040,116 @@ export function App() {
             </div>
           )}
 
-          {!isAdminView && !isAdminAuditView && !isAnalyticsView && (
+          {isDepartmentsView && (
+            <section className="department-panel" aria-labelledby="departments-heading">
+              <div className="panel-heading">
+                <div>
+                  <p className="section-kicker">Danh mục phòng ban</p>
+                  <h2 id="departments-heading">Tài liệu theo phòng ban</h2>
+                  <small>
+                    {canManageSystem
+                      ? 'Admin có thể mở tất cả phòng ban.'
+                      : `Bạn chỉ có thể mở phòng ${departmentLabel}.`}
+                  </small>
+                </div>
+                {canManageSystem && (
+                  <button
+                    type="button"
+                    className="primary-action"
+                    onClick={openCreateDepartmentDialog}
+                  >
+                    <FilePlus2 size={18} />
+                    Tạo phòng ban
+                  </button>
+                )}
+              </div>
+
+              {createDepartmentMessage && (
+                <p className="department-feedback" role="status">
+                  {createDepartmentMessage}
+                </p>
+              )}
+
+              <div className="department-card-grid">
+                {allDepartmentOptions.map((department) => {
+                  const canOpenDepartment = canManageSystem || department.id === departmentId;
+                  const documentCount = departmentCounts[department.id] ?? 0;
+                  const isDefaultDepartment = isDefaultDepartmentId(department.id);
+                  return (
+                    <article
+                      key={department.id}
+                      className={
+                        canOpenDepartment
+                          ? 'department-card'
+                          : 'department-card department-card--locked'
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="department-card-main"
+                        disabled={!canOpenDepartment}
+                        title={
+                          canOpenDepartment
+                            ? `Mở tài liệu phòng ${department.label}`
+                            : 'Bạn không thuộc phòng ban này.'
+                        }
+                        onClick={() => handleDepartmentSelect(department.id)}
+                      >
+                        <span className="cabinet-code">{departmentShortCode(department.id)}</span>
+                        <span>
+                          <strong>{department.label}</strong>
+                          <small>
+                            {canOpenDepartment ? 'Có quyền xem' : 'Không có quyền xem'}
+                          </small>
+                        </span>
+                        <strong className="department-card-count">{documentCount}</strong>
+                        <small>{documentCount === 1 ? 'tài liệu' : 'tài liệu'}</small>
+                      </button>
+                      {canManageSystem && (
+                        <div className="department-card-actions">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`Mở thao tác phòng ${department.label}`}
+                            title={`Thao tác phòng ${department.label}`}
+                            onClick={() => toggleDepartmentMenu(department.id)}
+                          >
+                            <MoreHorizontal size={18} />
+                          </button>
+                          {openDepartmentMenuId === department.id && (
+                            <div className="department-action-menu" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => openEditDepartmentDialog(department)}
+                              >
+                                Đổi tên / mã
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={isDefaultDepartment}
+                                title={
+                                  isDefaultDepartment
+                                    ? 'Không thể xóa phòng ban mặc định.'
+                                    : 'Xóa phòng ban'
+                                }
+                                onClick={() => openDeleteDepartmentDialog(department)}
+                              >
+                                Xóa phòng ban
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {!isAdminView && !isAdminAuditView && !isAnalyticsView && !isDepartmentsView && (
             <div className={isOverviewView ? 'content-grid' : 'content-grid content-grid--single'}>
               <section className="document-panel" aria-labelledby="recent-heading">
                 <div className="panel-heading">
@@ -5424,6 +5790,216 @@ export function App() {
                   </button>
                 </aside>
               )}
+            </div>
+          )}
+
+          {createDepartmentOpen && (
+            <div
+              className="share-modal-backdrop"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  closeCreateDepartmentDialog();
+                }
+              }}
+            >
+              <form
+                className="share-modal admin-create-user-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="create-department-heading"
+                onSubmit={handleCreateDepartmentSubmit}
+              >
+                <button
+                  className="icon-button share-modal-close"
+                  type="button"
+                  aria-label="Đóng tạo phòng ban"
+                  onClick={closeCreateDepartmentDialog}
+                >
+                  <X size={18} />
+                </button>
+                <div className="share-modal-heading">
+                  <p className="section-kicker">Quản trị phòng ban</p>
+                  <h2 id="create-department-heading">Tạo phòng ban</h2>
+                  <span>Phòng ban mới sẽ xuất hiện trong danh mục hiện tại.</span>
+                </div>
+                <label>
+                  <span>Mã phòng ban</span>
+                  <input
+                    value={createDepartmentCode}
+                    onChange={(event) => {
+                      setCreateDepartmentCode(event.target.value.toUpperCase());
+                      setCreateDepartmentError('');
+                    }}
+                    placeholder="VD: FIN"
+                    autoFocus
+                  />
+                </label>
+                <label>
+                  <span>Tên phòng ban</span>
+                  <input
+                    value={createDepartmentName}
+                    onChange={(event) => {
+                      setCreateDepartmentName(event.target.value);
+                      setCreateDepartmentError('');
+                    }}
+                    placeholder="VD: Tài chính"
+                  />
+                </label>
+                {createDepartmentError && (
+                  <p className="share-reject-error" role="alert">
+                    {createDepartmentError}
+                  </p>
+                )}
+                <div className="share-modal-actions">
+                  <button className="primary-action" type="submit">
+                    <FilePlus2 size={18} />
+                    Tạo phòng ban
+                  </button>
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    onClick={closeCreateDepartmentDialog}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {editingDepartment && (
+            <div
+              className="share-modal-backdrop"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  closeEditDepartmentDialog();
+                }
+              }}
+            >
+              <form
+                className="share-modal admin-create-user-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="edit-department-heading"
+                onSubmit={handleEditDepartmentSubmit}
+              >
+                <button
+                  className="icon-button share-modal-close"
+                  type="button"
+                  aria-label="Đóng chỉnh sửa phòng ban"
+                  onClick={closeEditDepartmentDialog}
+                >
+                  <X size={18} />
+                </button>
+                <div className="share-modal-heading">
+                  <p className="section-kicker">Quản trị phòng ban</p>
+                  <h2 id="edit-department-heading">Chỉnh sửa phòng ban</h2>
+                  <span>
+                    {isDefaultDepartmentId(editingDepartment.id)
+                      ? 'Phòng ban mặc định chỉ cho đổi tên hiển thị.'
+                      : 'Phòng ban tự tạo có thể đổi mã và tên.'}
+                  </span>
+                </div>
+                <label>
+                  <span>Mã phòng ban</span>
+                  <input
+                    value={editDepartmentCode}
+                    onChange={(event) => {
+                      setEditDepartmentCode(event.target.value.toUpperCase());
+                      setEditDepartmentError('');
+                    }}
+                    disabled={isDefaultDepartmentId(editingDepartment.id)}
+                  />
+                </label>
+                <label>
+                  <span>Tên phòng ban</span>
+                  <input
+                    value={editDepartmentName}
+                    onChange={(event) => {
+                      setEditDepartmentName(event.target.value);
+                      setEditDepartmentError('');
+                    }}
+                  />
+                </label>
+                {editDepartmentError && (
+                  <p className="share-reject-error" role="alert">
+                    {editDepartmentError}
+                  </p>
+                )}
+                <div className="share-modal-actions">
+                  <button className="primary-action" type="submit">
+                    <Settings size={18} />
+                    Lưu thay đổi
+                  </button>
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    onClick={closeEditDepartmentDialog}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {deletingDepartment && (
+            <div
+              className="share-modal-backdrop"
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  closeDeleteDepartmentDialog();
+                }
+              }}
+            >
+              <div
+                className="share-modal admin-create-user-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="delete-department-heading"
+              >
+                <button
+                  className="icon-button share-modal-close"
+                  type="button"
+                  aria-label="Đóng xóa phòng ban"
+                  onClick={closeDeleteDepartmentDialog}
+                >
+                  <X size={18} />
+                </button>
+                <div className="share-modal-heading">
+                  <p className="section-kicker">Quản trị phòng ban</p>
+                  <h2 id="delete-department-heading">Xóa phòng ban</h2>
+                  <span>{deletingDepartment.label}</span>
+                </div>
+                <p className="department-delete-copy">
+                  Phòng ban tự tạo chỉ được xóa khi chưa có tài liệu. Thao tác này chỉ áp dụng cho
+                  danh mục phòng ban trong giao diện hiện tại.
+                </p>
+                {deleteDepartmentError && (
+                  <p className="share-reject-error" role="alert">
+                    {deleteDepartmentError}
+                  </p>
+                )}
+                <div className="share-modal-actions">
+                  <button
+                    className="quiet-button quiet-button--danger"
+                    type="button"
+                    onClick={handleDeleteDepartment}
+                  >
+                    Xóa phòng ban
+                  </button>
+                  <button
+                    className="quiet-button"
+                    type="button"
+                    onClick={closeDeleteDepartmentDialog}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
