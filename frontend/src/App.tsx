@@ -94,7 +94,7 @@ type DocumentStatusFilter = 'ALL' | 'PROCESSING' | 'READY' | 'BLOCKED';
 type DocumentClassificationFilter = 'ALL' | DocumentClassification;
 type DocumentAccessScopeFilter = 'ALL' | DocumentAccessScope;
 type DocumentSort = 'UPDATED_DESC' | 'UPDATED_ASC' | 'TITLE_ASC' | 'TITLE_DESC';
-type MainView =
+export type MainView =
   | 'OVERVIEW'
   | 'ALL_DOCUMENTS'
   | 'SHARED_DOCUMENTS'
@@ -105,6 +105,28 @@ type MainView =
   | 'ADMIN'
   | 'ADMIN_AUDIT'
   | 'ANALYTICS';
+const pendingMainViewStorageKey = 'dms:pending-main-view';
+const mainViewValues = new Set<MainView>([
+  'OVERVIEW',
+  'ALL_DOCUMENTS',
+  'SHARED_DOCUMENTS',
+  'RECENT_DOCUMENTS',
+  'BOOKMARKED_DOCUMENTS',
+  'DEPARTMENTS',
+  'DEPARTMENT_DOCUMENTS',
+  'ADMIN',
+  'ADMIN_AUDIT',
+  'ANALYTICS',
+]);
+
+function readPendingMainView(): MainView | null {
+  if (typeof window === 'undefined') return null;
+  const pendingView = window.sessionStorage.getItem(pendingMainViewStorageKey);
+  window.sessionStorage.removeItem(pendingMainViewStorageKey);
+  return pendingView && mainViewValues.has(pendingView as MainView)
+    ? (pendingView as MainView)
+    : null;
+}
 type AdminRoleFilter = 'ALL' | 'SYSTEM_ADMIN' | 'DEPARTMENT_ADMIN' | 'EMPLOYEE';
 type AdminStatusFilter = 'ALL' | 'ACTIVE' | 'LOCKED';
 type AdminAuditActionFilter = 'ALL' | AdminAuditEvent['action'];
@@ -1298,7 +1320,7 @@ export function NavContent({
   canManageSystem = false,
   canViewAnalytics = false,
 }: {
-  onNavigate?: () => void;
+  onNavigate?: (view?: MainView) => void;
   activeView?: MainView;
   onViewChange?: (view: MainView) => void;
   displayName: string;
@@ -1351,7 +1373,7 @@ export function NavContent({
                   if (view) {
                     onViewChange?.(view);
                   }
-                  onNavigate?.();
+                  onNavigate?.(view);
                 }}
               >
                 <Icon size={18} strokeWidth={1.7} />
@@ -1371,7 +1393,7 @@ export function NavContent({
                     className={activeView === 'ADMIN' ? 'nav-link is-active' : 'nav-link'}
                     onClick={() => {
                       onViewChange?.('ADMIN');
-                      onNavigate?.();
+                      onNavigate?.('ADMIN');
                     }}
                   >
                     <Settings size={18} strokeWidth={1.7} />
@@ -1385,7 +1407,7 @@ export function NavContent({
                     className={activeView === 'ANALYTICS' ? 'nav-link is-active' : 'nav-link'}
                     onClick={() => {
                       onViewChange?.('ANALYTICS');
-                      onNavigate?.();
+                      onNavigate?.('ANALYTICS');
                     }}
                   >
                     <BarChart3 size={18} strokeWidth={1.7} />
@@ -1399,7 +1421,7 @@ export function NavContent({
                     className={activeView === 'ADMIN_AUDIT' ? 'nav-link is-active' : 'nav-link'}
                     onClick={() => {
                       onViewChange?.('ADMIN_AUDIT');
-                      onNavigate?.();
+                      onNavigate?.('ADMIN_AUDIT');
                     }}
                   >
                     <History size={18} strokeWidth={1.7} />
@@ -1423,7 +1445,7 @@ export function NavContent({
         <small>{storagePercent}% đã sử dụng</small>
       </div>
 
-      <button className="profile-chip" onClick={onNavigate}>
+      <button className="profile-chip" onClick={() => onNavigate?.()}>
         <span className="avatar">{initials}</span>
         <span>
           <strong>{displayName}</strong>
@@ -1439,7 +1461,9 @@ export function NavContent({
 export function App() {
   const { currentUser, logout, updateDisplayName, changePassword } = useAuth();
   const navigate = useNavigate();
-  const [activeView, setActiveView] = useState<MainView>('OVERVIEW');
+  const [activeView, setActiveView] = useState<MainView>(
+    () => readPendingMainView() ?? 'OVERVIEW',
+  );
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<DepartmentId | null>(null);
   const [departments, setDepartments] = useState<DepartmentOption[]>(defaultDepartmentOptions);
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
@@ -5948,7 +5972,7 @@ export function App() {
                     }}
                   >
                     <option value="">Chọn phòng ban</option>
-                    {departmentOptions
+                    {allDepartmentOptions
                       .filter((department) => department.id !== shareDialogDocument.departmentId)
                       .map((department) => (
                         <option key={department.id} value={department.id}>

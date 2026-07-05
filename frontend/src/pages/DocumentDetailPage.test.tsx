@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   triggerBrowserDownload: vi.fn(),
   updateDisplayName: vi.fn(),
   changePassword: vi.fn(),
+  listDepartments: vi.fn(),
   currentUser: {
     userId: 'user-1',
     email: 'user@example.com',
@@ -43,6 +44,10 @@ vi.mock('../lib/documents', async (importOriginal) => ({
   triggerBrowserDownload: mocks.triggerBrowserDownload,
 }));
 
+vi.mock('../lib/departments', () => ({
+  listDepartments: mocks.listDepartments,
+}));
+
 const detail = {
   documentId: 'document-1',
   title: 'Báo cáo tuần kỹ thuật',
@@ -65,6 +70,7 @@ function renderPage() {
     <MemoryRouter initialEntries={['/documents/document-1']}>
       <Routes>
         <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
+        <Route path="/" element={<div>Trang chính</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -88,8 +94,39 @@ describe('DocumentDetailPage', () => {
     mocks.triggerBrowserDownload.mockReset();
     mocks.updateDisplayName.mockReset();
     mocks.changePassword.mockReset();
+    mocks.listDepartments.mockReset();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     mocks.getDocumentDetail.mockResolvedValue(detail);
+    mocks.listDepartments.mockResolvedValue([
+      {
+        departmentId: 'HR',
+        name: 'Nhân sự',
+        status: 'ACTIVE',
+        isSystem: true,
+        documentCount: 0,
+        createdAt: '2026-06-20T06:00:00.000Z',
+        updatedAt: '2026-06-20T06:00:00.000Z',
+      },
+      {
+        departmentId: 'TECH',
+        name: 'Kỹ thuật',
+        status: 'ACTIVE',
+        isSystem: true,
+        documentCount: 1,
+        createdAt: '2026-06-20T06:00:00.000Z',
+        updatedAt: '2026-06-20T06:00:00.000Z',
+      },
+      {
+        departmentId: 'FIN',
+        name: 'Tài chính',
+        status: 'ACTIVE',
+        isSystem: false,
+        documentCount: 0,
+        createdAt: '2026-07-05T08:00:00.000Z',
+        updatedAt: '2026-07-05T08:00:00.000Z',
+      },
+    ]);
     mocks.listDocuments.mockResolvedValue([detail]);
     mocks.listDocumentAuditEvents.mockResolvedValue([
       {
@@ -133,6 +170,16 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByText('user@example.com')).toBeInTheDocument();
     expect(screen.getAllByText('Sẵn sàng').length).toBeGreaterThan(0);
     expect(await screen.findByText('Tài liệu chưa được chia sẻ cho phòng ban khác.')).toBeInTheDocument();
+  });
+
+  it('shows admin navigation on the detail page for System Admin', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: detail.title });
+
+    fireEvent.click(screen.getByRole('button', { name: /Quản trị/ }));
+
+    expect(window.sessionStorage.getItem('dms:pending-main-view')).toBe('ADMIN');
+    expect(screen.getByText('Trang chính')).toBeInTheDocument();
   });
 
   it('shows and clears the notification badge on the detail page', async () => {

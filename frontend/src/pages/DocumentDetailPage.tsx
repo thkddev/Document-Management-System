@@ -16,6 +16,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   FileTypeMark,
+  type MainView,
   NavContent,
   accessScopeLabels,
   classificationLabels,
@@ -55,6 +56,7 @@ import {
   type DocumentStatus,
   type DocumentSummary,
 } from '../lib/documents';
+import { listDepartments } from '../lib/departments';
 
 const auditActionLabels: Record<AuditAction, string> = {
   UPLOAD_INTENT_CREATED: 'Tạo yêu cầu tải lên',
@@ -112,6 +114,17 @@ const processingNotificationStatuses = new Set<DocumentStatus>([
 ]);
 
 const blockedNotificationStatuses = new Set<DocumentStatus>(['REJECTED', 'INFECTED', 'FAILED']);
+const pendingMainViewStorageKey = 'dms:pending-main-view';
+
+type DepartmentOption = {
+  id: string;
+  label: string;
+};
+
+const defaultShareDepartments: DepartmentOption[] = departmentOptions.map((department) => ({
+  id: department.id,
+  label: department.label,
+}));
 
 function notificationToneForStatus(status: DocumentStatus): NotificationTone {
   if (status === 'READY') return 'SUCCESS';
@@ -168,6 +181,8 @@ export function DocumentDetailPage() {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
   const [documentNotifications, setDocumentNotifications] = useState<DocumentSummary[]>([]);
+  const [availableDepartments, setAvailableDepartments] =
+    useState<DepartmentOption[]>(defaultShareDepartments);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [seenNotificationIds, setSeenNotificationIds] =
     useState<ReadonlySet<string>>(readSeenNotificationIds);
@@ -245,8 +260,14 @@ export function DocumentDetailPage() {
 
   const displayName = currentUser?.displayName ?? '';
   const departmentId = currentUser?.departmentId ?? '';
+  const canManageSystem = currentUser?.roles.includes('SYSTEM_ADMIN') ?? false;
+  const canViewAnalytics =
+    currentUser?.roles.some((role) => role === 'SYSTEM_ADMIN' || role === 'DEPARTMENT_ADMIN') ??
+    false;
   const accountDepartmentLabel =
-    departmentOptions.find((department) => department.id === departmentId)?.label ?? departmentId;
+    availableDepartments.find((department) => department.id === departmentId)?.label ??
+    departmentOptions.find((department) => department.id === departmentId)?.label ??
+    departmentId;
   const accountRoleLabel =
     currentUser?.roles
       .map((role) => {
@@ -268,7 +289,7 @@ export function DocumentDetailPage() {
       currentUser.roles.includes('SYSTEM_ADMIN') ||
       (currentUser.roles.includes('DEPARTMENT_ADMIN') &&
         currentUser.departmentId === document.departmentId));
-  const shareDepartmentOptions = departmentOptions.filter(
+  const shareDepartmentOptions = availableDepartments.filter(
     (item) => item.id !== document?.departmentId,
   );
   const requiresShareApproval =
@@ -317,8 +338,33 @@ export function DocumentDetailPage() {
     });
   }, [notifications]);
 
+  useEffect(() => {
+    let mounted = true;
+    void listDepartments()
+      .then((items) => {
+        if (!mounted) return;
+        setAvailableDepartments(
+          items
+            .filter((department) => department.status === 'ACTIVE')
+            .map((department) => ({
+              id: department.departmentId,
+              label: department.name,
+            })),
+        );
+      })
+      .catch(() => {
+        if (mounted) {
+          setAvailableDepartments(defaultShareDepartments);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   function departmentLabel(departmentIdValue: string): string {
     return (
+      availableDepartments.find((department) => department.id === departmentIdValue)?.label ??
       departmentOptions.find((department) => department.id === departmentIdValue)?.label ??
       departmentIdValue
     );
@@ -498,13 +544,22 @@ export function DocumentDetailPage() {
     }
   }
 
+  function navigateToMainView(view?: MainView): void {
+    if (view && typeof window !== 'undefined') {
+      window.sessionStorage.setItem(pendingMainViewStorageKey, view);
+    }
+    navigate('/');
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <NavContent
           displayName={displayName}
           departmentId={departmentId}
-          onNavigate={() => navigate('/')}
+          canManageSystem={canManageSystem}
+          canViewAnalytics={canViewAnalytics}
+          onNavigate={navigateToMainView}
         />
       </aside>
 
@@ -526,9 +581,11 @@ export function DocumentDetailPage() {
             <NavContent
               displayName={displayName}
               departmentId={departmentId}
-              onNavigate={() => {
+              canManageSystem={canManageSystem}
+              canViewAnalytics={canViewAnalytics}
+              onNavigate={(view) => {
                 setMobileNavOpen(false);
-                navigate('/');
+                navigateToMainView(view);
               }}
             />
           </div>

@@ -1989,6 +1989,18 @@ describe('App', () => {
 
   it('mở modal chia sẻ phòng ban từ menu thao tác nhanh', async () => {
     mocks.listDocuments.mockResolvedValue([readyDocument]);
+    mocks.listDepartments.mockResolvedValue([
+      ...defaultDepartments,
+      {
+        departmentId: 'FIN',
+        name: 'Tài chính',
+        status: 'ACTIVE',
+        isSystem: false,
+        documentCount: 0,
+        createdAt: '2026-07-05T08:00:00.000Z',
+        updatedAt: '2026-07-05T08:00:00.000Z',
+      },
+    ]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
@@ -2001,6 +2013,7 @@ describe('App', () => {
     expect(dialog).toBeInTheDocument();
     expect(within(dialog).getByText('Báo cáo tuần kỹ thuật')).toBeInTheDocument();
     expect(screen.getByLabelText('Phòng ban nhận')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Tài chính' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Kỹ thuật' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Phòng ban nhận')).toHaveFocus());
 

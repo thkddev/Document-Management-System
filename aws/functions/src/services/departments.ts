@@ -125,6 +125,46 @@ export async function createDepartment(
   }
 
   const now = (deps.now?.() ?? new Date()).toISOString();
+  const existing = (await scanDepartmentRecords(deps)).find(
+    (department) => department.departmentId === normalized.departmentId,
+  );
+  if (existing?.status === 'ACTIVE') {
+    throw new DepartmentConflictError('MÃ£ phÃ²ng ban nÃ y Ä‘Ã£ tá»“n táº¡i.');
+  }
+  if (existing?.status === 'ARCHIVED') {
+    await deps.dynamodb.send(
+      new UpdateItemCommand({
+        TableName: deps.tableName,
+        Key: marshall({ pk: `DEPT#${normalized.departmentId}`, sk: 'META' }),
+        UpdateExpression:
+          'SET #name = :name, #status = :status, isSystem = :isSystem, updatedAt = :updatedAt, updatedBy = :updatedBy',
+        ConditionExpression: 'entityType = :type',
+        ExpressionAttributeNames: {
+          '#name': 'name',
+          '#status': 'status',
+        },
+        ExpressionAttributeValues: marshall({
+          ':type': 'Department',
+          ':name': normalized.name,
+          ':status': 'ACTIVE',
+          ':isSystem': false,
+          ':updatedAt': now,
+          ':updatedBy': principal.userId,
+        }),
+      }),
+    );
+
+    return {
+      departmentId: normalized.departmentId,
+      name: normalized.name,
+      status: 'ACTIVE',
+      isSystem: false,
+      documentCount: 0,
+      createdAt: existing.createdAt,
+      updatedAt: now,
+    };
+  }
+
   const item = {
     pk: `DEPT#${normalized.departmentId}`,
     sk: 'META',

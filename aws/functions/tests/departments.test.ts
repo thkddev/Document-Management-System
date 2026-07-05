@@ -103,6 +103,7 @@ describe('departments service', () => {
 
   it('tạo phòng ban tự tạo cho System Admin', async () => {
     const send = vi.fn(async (command) => {
+      if (command instanceof ScanCommand) return { Items: [] };
       if (command instanceof PutItemCommand) return {};
       throw new Error(`Unexpected command ${command.constructor.name}`);
     });
@@ -123,7 +124,7 @@ describe('departments service', () => {
       isSystem: false,
       documentCount: 0,
     });
-    const command = send.mock.calls[0]?.[0] as PutItemCommand;
+    const command = send.mock.calls.find(([item]) => item instanceof PutItemCommand)?.[0] as PutItemCommand;
     expect(unmarshall(command.input.Item ?? {})).toMatchObject({
       pk: 'DEPT#FIN',
       sk: 'META',
@@ -187,5 +188,52 @@ describe('departments service', () => {
       }),
     ).rejects.toBeInstanceOf(DepartmentConflictError);
     expect(send.mock.calls.some(([command]) => command instanceof UpdateItemCommand)).toBe(false);
+  });
+
+  it('khÃ´i phá»¥c phÃ²ng ban Ä‘Ã£ xÃ³a má»m khi táº¡o láº¡i cÃ¹ng mÃ£', async () => {
+    const send = vi.fn(async (command) => {
+      if (command instanceof ScanCommand) {
+        return {
+          Items: [
+            marshall({
+              entityType: 'Department',
+              departmentId: 'FIN',
+              name: 'TÃ i chÃ­nh cÅ©',
+              status: 'ARCHIVED',
+              isSystem: false,
+              createdAt: '2026-07-01T08:00:00.000Z',
+              updatedAt: '2026-07-02T08:00:00.000Z',
+            }),
+          ],
+        };
+      }
+      if (command instanceof UpdateItemCommand) return {};
+      throw new Error(`Unexpected command ${command.constructor.name}`);
+    });
+
+    const result = await createDepartment(
+      adminPrincipal,
+      { departmentId: 'FIN', name: 'TÃ i chÃ­nh' },
+      {
+        ...depsBase,
+        dynamodb: { send } as unknown as Pick<DynamoDBClient, 'send'>,
+      },
+    );
+
+    expect(result).toMatchObject({
+      departmentId: 'FIN',
+      name: 'TÃ i chÃ­nh',
+      status: 'ACTIVE',
+      isSystem: false,
+      documentCount: 0,
+      createdAt: '2026-07-01T08:00:00.000Z',
+      updatedAt: '2026-07-04T08:00:00.000Z',
+    });
+    expect(send.mock.calls.some(([command]) => command instanceof PutItemCommand)).toBe(false);
+    const updateCommand = send.mock.calls.find(([command]) => command instanceof UpdateItemCommand)?.[0] as
+      | UpdateItemCommand
+      | undefined;
+    expect(updateCommand).toBeDefined();
+    expect(updateCommand?.input.Key).toEqual(marshall({ pk: 'DEPT#FIN', sk: 'META' }));
   });
 });
