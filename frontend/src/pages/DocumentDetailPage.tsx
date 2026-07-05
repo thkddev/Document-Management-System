@@ -1,7 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
-  Bell,
   ChevronDown,
   CircleUserRound,
   Download,
@@ -32,11 +31,19 @@ import {
   isPasswordPolicySatisfied,
   PasswordRequirementHints,
 } from '../features/auth/PasswordRequirementHints';
+import {
+  NotificationMenu,
+  persistSeenNotificationIds,
+  readSeenNotificationIds,
+  type AppNotification,
+  type NotificationTone,
+} from '../features/notifications/NotificationMenu';
 import { ApiRequestError } from '../lib/api-client';
 import {
   createDepartmentShare,
   createDownloadIntent,
   getDocumentDetail,
+  listDocuments,
   listDocumentAuditEvents,
   listDepartmentShares,
   revokeDepartmentShare,
@@ -45,6 +52,8 @@ import {
   type DepartmentShareSummary,
   type DocumentAuditEvent,
   type DocumentDetail,
+  type DocumentStatus,
+  type DocumentSummary,
 } from '../lib/documents';
 
 const auditActionLabels: Record<AuditAction, string> = {
@@ -95,6 +104,32 @@ function auditErrorMessage(err: unknown): string {
     : 'Không thể tải lịch sử hoạt động. Vui lòng thử lại.';
 }
 
+const processingNotificationStatuses = new Set<DocumentStatus>([
+  'UPLOAD_PENDING',
+  'UPLOADED',
+  'VALIDATING',
+  'SCANNING',
+]);
+
+const blockedNotificationStatuses = new Set<DocumentStatus>(['REJECTED', 'INFECTED', 'FAILED']);
+
+function notificationToneForStatus(status: DocumentStatus): NotificationTone {
+  if (status === 'READY') return 'SUCCESS';
+  if (blockedNotificationStatuses.has(status)) return 'DANGER';
+  return 'INFO';
+}
+
+function notificationDescriptionForDocument(document: DocumentSummary): string {
+  if (document.status === 'READY') {
+    return 'Tài liệu đã sẵn sàng để xem và tải xuống.';
+  }
+  if (document.statusReason) return document.statusReason;
+  if (blockedNotificationStatuses.has(document.status)) {
+    return 'Tài liệu cần được kiểm tra lại trước khi sử dụng.';
+  }
+  return 'Hệ thống đang xử lý và sẽ tự động cập nhật trạng thái.';
+}
+
 export function DocumentDetailPage() {
   const { documentId = '' } = useParams();
   const navigate = useNavigate();
@@ -132,6 +167,10 @@ export function DocumentDetailPage() {
   const [auditEvents, setAuditEvents] = useState<DocumentAuditEvent[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
+  const [documentNotifications, setDocumentNotifications] = useState<DocumentSummary[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [seenNotificationIds, setSeenNotificationIds] =
+    useState<ReadonlySet<string>>(readSeenNotificationIds);
 
   useEffect(() => {
     let active = true;
@@ -160,6 +199,20 @@ export function DocumentDetailPage() {
     };
   }, [documentId]);
 
+  useEffect(() => {
+    let active = true;
+    void listDocuments()
+      .then((items) => {
+        if (active) setDocumentNotifications(items);
+      })
+      .catch(() => {
+        if (active) setDocumentNotifications([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function handleDownload(): Promise<void> {
     if (!document || document.status !== 'READY') return;
     setDownloading(true);
@@ -172,6 +225,21 @@ export function DocumentDetailPage() {
       );
     } finally {
       setDownloading(false);
+    }
+  }
+
+  function handleNotificationClick(notification: AppNotification): void {
+    const nextSeenNotificationIds = new Set(seenNotificationIds);
+    nextSeenNotificationIds.add(notification.id);
+    persistSeenNotificationIds(nextSeenNotificationIds);
+    setSeenNotificationIds(nextSeenNotificationIds);
+    setNotificationsOpen(false);
+
+    if (
+      notification.target.type === 'DOCUMENT' &&
+      notification.target.documentId !== documentId
+    ) {
+      navigate(`/documents/${notification.target.documentId}`);
     }
   }
 
@@ -205,6 +273,49 @@ export function DocumentDetailPage() {
   );
   const requiresShareApproval =
     document?.classification === 'CONFIDENTIAL' || document?.classification === 'RESTRICTED';
+  const notifications = useMemo<AppNotification[]>(() => {
+    const sourceDocuments = new Map<string, DocumentSummary>();
+    for (const item of documentNotifications) {
+      sourceDocuments.set(item.documentId, item);
+    }
+    if (document) {
+      sourceDocuments.set(document.documentId, document);
+    }
+
+    return [...sourceDocuments.values()]
+      .filter(
+        (item) =>
+          item.status === 'READY' ||
+          processingNotificationStatuses.has(item.status) ||
+          blockedNotificationStatuses.has(item.status),
+      )
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+      .slice(0, 8)
+      .map((item) => ({
+        id: `document-${item.documentId}-${item.status}`,
+        title:
+          item.status === 'READY'
+            ? 'Tài liệu đã sẵn sàng'
+            : blockedNotificationStatuses.has(item.status)
+              ? 'Tài liệu cần chú ý'
+              : 'Tài liệu đang xử lý',
+        description: `${item.title} · ${notificationDescriptionForDocument(item)}`,
+        meta: statusLabels[item.status],
+        tone: notificationToneForStatus(item.status),
+        target: { type: 'DOCUMENT', documentId: item.documentId },
+      }));
+  }, [document, documentNotifications]);
+
+  useEffect(() => {
+    if (notifications.length === 0) return;
+    const activeIds = new Set(notifications.map((notification) => notification.id));
+    setSeenNotificationIds((current) => {
+      const next = new Set([...current].filter((id) => activeIds.has(id)));
+      if (next.size === current.size) return current;
+      persistSeenNotificationIds(next);
+      return next;
+    });
+  }, [notifications]);
 
   function departmentLabel(departmentIdValue: string): string {
     return (
@@ -438,9 +549,14 @@ export function DocumentDetailPage() {
             <span aria-hidden="true">/</span>
             <strong>{document?.title ?? 'Chi tiết'}</strong>
           </div>
-          <button className="icon-button notification-button" aria-label="Thông báo">
-            <Bell size={19} />
-          </button>
+          <NotificationMenu
+            notifications={notifications}
+            seenNotificationIds={seenNotificationIds}
+            open={notificationsOpen}
+            onToggle={() => setNotificationsOpen((open) => !open)}
+            onClose={() => setNotificationsOpen(false)}
+            onNotificationClick={handleNotificationClick}
+          />
           <div className="account-menu-wrapper">
             <button
               className="account-button"

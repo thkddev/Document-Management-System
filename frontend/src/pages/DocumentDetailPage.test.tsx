@@ -6,6 +6,7 @@ import { ApiRequestError } from '../lib/api-client';
 
 const mocks = vi.hoisted(() => ({
   getDocumentDetail: vi.fn(),
+  listDocuments: vi.fn(),
   listDocumentAuditEvents: vi.fn(),
   listDepartmentShares: vi.fn(),
   revokeDepartmentShare: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('../features/auth/AuthContext', () => ({
 vi.mock('../lib/documents', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getDocumentDetail: mocks.getDocumentDetail,
+  listDocuments: mocks.listDocuments,
   listDocumentAuditEvents: mocks.listDocumentAuditEvents,
   listDepartmentShares: mocks.listDepartmentShares,
   revokeDepartmentShare: mocks.revokeDepartmentShare,
@@ -78,6 +80,7 @@ describe('DocumentDetailPage', () => {
       roles: ['SYSTEM_ADMIN'],
     };
     mocks.getDocumentDetail.mockReset();
+    mocks.listDocuments.mockReset();
     mocks.listDocumentAuditEvents.mockReset();
     mocks.listDepartmentShares.mockReset();
     mocks.revokeDepartmentShare.mockReset();
@@ -85,7 +88,9 @@ describe('DocumentDetailPage', () => {
     mocks.triggerBrowserDownload.mockReset();
     mocks.updateDisplayName.mockReset();
     mocks.changePassword.mockReset();
+    window.localStorage.clear();
     mocks.getDocumentDetail.mockResolvedValue(detail);
+    mocks.listDocuments.mockResolvedValue([detail]);
     mocks.listDocumentAuditEvents.mockResolvedValue([
       {
         eventId: 'event-1',
@@ -128,6 +133,23 @@ describe('DocumentDetailPage', () => {
     expect(screen.getByText('user@example.com')).toBeInTheDocument();
     expect(screen.getAllByText('Sẵn sàng').length).toBeGreaterThan(0);
     expect(await screen.findByText('Tài liệu chưa được chia sẻ cho phòng ban khác.')).toBeInTheDocument();
+  });
+
+  it('shows and clears the notification badge on the detail page', async () => {
+    const { container } = renderPage();
+
+    await screen.findByRole('heading', { name: detail.title });
+    await vi.waitFor(() =>
+      expect(container.querySelector('.notification-badge')).toHaveTextContent('1'),
+    );
+
+    fireEvent.click(container.querySelector('.notification-button') as HTMLButtonElement);
+    fireEvent.click(container.querySelector('.notification-item') as HTMLButtonElement);
+
+    expect(window.localStorage.getItem('dms:seen-notifications')).toContain(
+      'document-document-1-READY',
+    );
+    expect(container.querySelector('.notification-badge')).not.toBeInTheDocument();
   });
 
   it('tạo và kích hoạt download intent', async () => {
