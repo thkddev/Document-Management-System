@@ -168,6 +168,14 @@ const pendingShareRequests = [
   },
 ];
 
+const manyPendingShareRequests = Array.from({ length: 6 }, (_, index) => ({
+  ...pendingShareRequests[index % pendingShareRequests.length]!,
+  shareRequestId: `share-request-page-${index + 1}`,
+  documentId: `document-page-${index + 1}`,
+  title: `Yêu cầu chia sẻ ${index + 1}`,
+  createdAt: `2026-06-24T0${index}:10:00.000Z`,
+}));
+
 const defaultDepartments = [
   {
     departmentId: 'HR',
@@ -735,6 +743,10 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mở tài khoản Trịnh Anh/ }));
 
     expect(screen.getByRole('menu', { name: 'Tài khoản' })).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu', { name: 'Tài khoản' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở tài khoản Trịnh Anh/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Thông tin tài khoản' }));
 
     const infoDialog = screen.getByRole('dialog', { name: 'Thông tin tài khoản' });
@@ -794,6 +806,23 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
 
     expect(mocks.logout).toHaveBeenCalledOnce();
+  });
+
+  it('mở menu tài khoản từ user ở sidebar', async () => {
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở menu người dùng Trịnh Anh/ }));
+
+    expect(screen.getByRole('menu', { name: 'Tài khoản' })).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu', { name: 'Tài khoản' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mở menu người dùng Trịnh Anh/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Thông tin tài khoản' }));
+
+    expect(screen.getByRole('dialog', { name: 'Thông tin tài khoản' })).toBeInTheDocument();
   });
 
   it('hiển thị trang phân tích cho System Admin', async () => {
@@ -1348,6 +1377,30 @@ describe('App', () => {
     expect(screen.getByText('16% đã sử dụng')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Hoạt động gần đây' })).toBeInTheDocument();
     expect(screen.getByText('Tài liệu đang được kiểm tra')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới hoạt động gần đây' }));
+
+    await waitFor(() => expect(mocks.listDocuments.mock.calls.length).toBeGreaterThanOrEqual(2));
+
+    fireEvent.click(screen.getByRole('button', { name: /Xem hàng đợi/ }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' }),
+    ).toBeInTheDocument();
+  });
+
+  it('mở lịch sử đầy đủ từ tổng quan sang lịch sử quản trị', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      roles: ['SYSTEM_ADMIN'],
+    };
+
+    renderApp();
+
+    await screen.findByText('Báo cáo tuần kỹ thuật');
+    fireEvent.click(screen.getByRole('button', { name: /Mở lịch sử đầy đủ/ }));
+
+    expect(screen.getByRole('heading', { name: 'Lịch sử quản trị' })).toBeInTheDocument();
   });
 
   it('điều hướng sidebar sang trang tất cả tài liệu và quay lại tổng quan', async () => {
@@ -2337,6 +2390,7 @@ describe('App', () => {
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
+    expect(screen.queryByRole('button', { name: 'Duyệt chia sẻ' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' }),
     ).not.toBeInTheDocument();
@@ -2346,12 +2400,16 @@ describe('App', () => {
   it('hiển thị hàng đợi duyệt chia sẻ cho Department Admin', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
     };
     mocks.listPendingShareRequests.mockResolvedValue(pendingShareRequests);
 
     renderApp();
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt chia sẻ' }));
     expect(
       await screen.findByRole('heading', { name: 'Yêu cầu chia sẻ chờ duyệt' }),
     ).toBeInTheDocument();
@@ -2359,16 +2417,52 @@ describe('App', () => {
     expect(screen.getByText('Bảng lương kỹ thuật')).toBeInTheDocument();
     expect(screen.getByText('Mã nguồn dự án')).toBeInTheDocument();
     expect(screen.getByText(/owner@example.com/)).toBeInTheDocument();
+    expect(screen.getAllByText('Sở hữu').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Nhận').length).toBeGreaterThan(0);
+  });
+
+  it('phân trang yêu cầu chia sẻ chờ duyệt', async () => {
+    mocks.currentUser = {
+      ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
+      roles: ['DEPARTMENT_ADMIN'],
+    };
+    mocks.listPendingShareRequests.mockResolvedValue(manyPendingShareRequests);
+
+    renderApp();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt chia sẻ' }));
+    expect(await screen.findByText('Yêu cầu chia sẻ 1')).toBeInTheDocument();
+    expect(screen.getByText('Đang xem 1-5 trong 6 yêu cầu')).toBeInTheDocument();
+    expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
+    expect(screen.queryByText('Yêu cầu chia sẻ 6')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }));
+
+    expect(screen.getByText('Yêu cầu chia sẻ 6')).toBeInTheDocument();
+    expect(screen.getByText('Đang xem 6-6 trong 6 yêu cầu')).toBeInTheDocument();
+    expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trước' }));
+
+    expect(screen.getByText('Yêu cầu chia sẻ 1')).toBeInTheDocument();
+    expect(screen.queryByText('Yêu cầu chia sẻ 6')).not.toBeInTheDocument();
   });
 
   it('lọc yêu cầu chia sẻ theo nhãn dữ liệu', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
     };
     mocks.listPendingShareRequests.mockResolvedValue(pendingShareRequests);
 
     renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt chia sẻ' }));
     await screen.findByText('Bảng lương kỹ thuật');
 
     fireEvent.click(screen.getByRole('button', { name: 'Hạn chế' }));
@@ -2380,11 +2474,15 @@ describe('App', () => {
   it('duyệt yêu cầu chia sẻ và refresh dữ liệu', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
     };
     mocks.listPendingShareRequests.mockResolvedValue(pendingShareRequests);
 
     renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt chia sẻ' }));
     await screen.findByText('Bảng lương kỹ thuật');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Duyệt' })[0]!);
@@ -2399,11 +2497,15 @@ describe('App', () => {
   it('từ chối yêu cầu chia sẻ bằng form lý do', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
     };
     mocks.listPendingShareRequests.mockResolvedValue(pendingShareRequests);
 
     renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt chia sẻ' }));
     await screen.findByText('Bảng lương kỹ thuật');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Từ chối' })[0]!);
@@ -2443,13 +2545,16 @@ describe('App', () => {
   it('hiển thị thông báo yêu cầu chia sẻ cho Department Admin', async () => {
     mocks.currentUser = {
       ...mocks.currentUser,
+      userId: 'department-admin-1',
+      email: 'department-admin@example.com',
+      departmentId: 'TECH',
       roles: ['DEPARTMENT_ADMIN'],
     };
     mocks.listPendingShareRequests.mockResolvedValue(pendingShareRequests);
 
     renderApp();
 
-    await screen.findByText('Bảng lương kỹ thuật');
+    await waitFor(() => expect(mocks.listPendingShareRequests).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole('button', { name: 'Thông báo (3)' }));
 
     expect(screen.getByRole('dialog', { name: 'Thông báo' })).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -152,6 +152,7 @@ export function DocumentDetailPage() {
   const [error, setError] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountMenuAnchor, setAccountMenuAnchor] = useState<'header' | 'sidebar'>('header');
   const [accountDialog, setAccountDialog] = useState<'INFO' | 'PASSWORD' | null>(null);
   const [accountDisplayNameInput, setAccountDisplayNameInput] = useState('');
   const [accountProfileSubmitting, setAccountProfileSubmitting] = useState(false);
@@ -165,6 +166,7 @@ export function DocumentDetailPage() {
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const [targetDepartmentId, setTargetDepartmentId] = useState('');
@@ -186,6 +188,29 @@ export function DocumentDetailPage() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [seenNotificationIds, setSeenNotificationIds] =
     useState<ReadonlySet<string>>(readSeenNotificationIds);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+
+    function handleOutsideMouseDown(event: MouseEvent): void {
+      const target = event.target;
+      if (target instanceof Node && accountMenuRef.current?.contains(target)) return;
+      setAccountMenuOpen(false);
+    }
+
+    function handleEscape(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    }
+
+    window.document.addEventListener('mousedown', handleOutsideMouseDown);
+    window.document.addEventListener('keydown', handleEscape);
+    return () => {
+      window.document.removeEventListener('mousedown', handleOutsideMouseDown);
+      window.document.removeEventListener('keydown', handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -551,6 +576,11 @@ export function DocumentDetailPage() {
     navigate('/');
   }
 
+  function toggleAccountMenu(anchor: 'header' | 'sidebar'): void {
+    setAccountMenuAnchor(anchor);
+    setAccountMenuOpen((open) => (accountMenuAnchor === anchor ? !open : true));
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -559,6 +589,15 @@ export function DocumentDetailPage() {
           departmentId={departmentId}
           canManageSystem={canManageSystem}
           canViewAnalytics={canViewAnalytics}
+          accountMenuOpen={accountMenuOpen && accountMenuAnchor === 'sidebar'}
+          onToggleAccountMenu={() => toggleAccountMenu('sidebar')}
+          onOpenAccountInfo={openAccountInfoDialog}
+          onOpenPassword={openPasswordDialog}
+          onLogout={() => {
+            setAccountMenuOpen(false);
+            logout();
+          }}
+          accountMenuContainerRef={accountMenuAnchor === 'sidebar' ? accountMenuRef : undefined}
           onNavigate={navigateToMainView}
         />
       </aside>
@@ -583,6 +622,15 @@ export function DocumentDetailPage() {
               departmentId={departmentId}
               canManageSystem={canManageSystem}
               canViewAnalytics={canViewAnalytics}
+              accountMenuOpen={accountMenuOpen && accountMenuAnchor === 'sidebar'}
+              onToggleAccountMenu={() => toggleAccountMenu('sidebar')}
+              onOpenAccountInfo={openAccountInfoDialog}
+              onOpenPassword={openPasswordDialog}
+              onLogout={() => {
+                setAccountMenuOpen(false);
+                logout();
+              }}
+              accountMenuContainerRef={accountMenuAnchor === 'sidebar' ? accountMenuRef : undefined}
               onNavigate={(view) => {
                 setMobileNavOpen(false);
                 navigateToMainView(view);
@@ -614,20 +662,20 @@ export function DocumentDetailPage() {
             onClose={() => setNotificationsOpen(false)}
             onNotificationClick={handleNotificationClick}
           />
-          <div className="account-menu-wrapper">
+          <div className="account-menu-wrapper" ref={accountMenuAnchor === 'header' ? accountMenuRef : undefined}>
             <button
               className="account-button"
               aria-label={`Mở tài khoản ${displayName || toInitials(displayName)}`}
               aria-haspopup="menu"
-              aria-expanded={accountMenuOpen}
-              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen && accountMenuAnchor === 'header'}
+              onClick={() => toggleAccountMenu('header')}
               title="Mở tài khoản"
             >
               <CircleUserRound size={20} />
               <span>{displayName || toInitials(displayName)}</span>
               <ChevronDown size={15} />
             </button>
-            {accountMenuOpen && (
+            {accountMenuOpen && accountMenuAnchor === 'header' && (
               <div className="account-menu" role="menu" aria-label="Tài khoản">
                 <button
                   type="button"

@@ -66,14 +66,31 @@ select:focus-visible {
   position: sticky;
   top: 0;
   height: 100vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 26px 18px 18px;
   color: #f5f7f3;
   background:
     linear-gradient(180deg, transparent 0, transparent 64px, rgba(255, 255, 255, 0.035) 65px),
     var(--deep-teal);
   border-right: 1px solid rgba(255, 255, 255, 0.1);
+  scrollbar-gutter: stable;
+}
+
+.sidebar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
 }
 
 .brand-lockup {
@@ -293,6 +310,18 @@ select:focus-visible {
   padding: 17px 8px 3px;
   color: white;
   text-align: left;
+}
+
+.profile-chip-wrapper {
+  position: relative;
+}
+
+.profile-chip-wrapper .account-menu {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 8px;
+  width: min(220px, calc(100vw - 32px));
 }
 
 .profile-chip strong,
@@ -2757,6 +2786,10 @@ select:focus-visible {
   margin-top: 4px;
   color: var(--muted);
   font-size: 10px;
+}
+
+.share-review-pagination {
+  margin-top: 12px;
 }
 
 .share-review-actions {

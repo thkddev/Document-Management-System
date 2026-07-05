@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { strToU8, zipSync } from 'fflate';
 import {
@@ -102,6 +110,7 @@ export type MainView =
   | 'BOOKMARKED_DOCUMENTS'
   | 'DEPARTMENTS'
   | 'DEPARTMENT_DOCUMENTS'
+  | 'SHARE_REVIEWS'
   | 'ADMIN'
   | 'ADMIN_AUDIT'
   | 'ANALYTICS';
@@ -114,6 +123,7 @@ const mainViewValues = new Set<MainView>([
   'BOOKMARKED_DOCUMENTS',
   'DEPARTMENTS',
   'DEPARTMENT_DOCUMENTS',
+  'SHARE_REVIEWS',
   'ADMIN',
   'ADMIN_AUDIT',
   'ANALYTICS',
@@ -134,6 +144,7 @@ type AdminAuditOutcomeFilter = 'ALL' | AdminAuditEvent['outcome'];
 type AnalyticsDaysFilter = 7 | 14 | 30;
 type AnalyticsDrilldownMetricKey = keyof AnalyticsSummary['totals'] | 'shareCompleted';
 type AccountDialog = 'INFO' | 'PASSWORD';
+type AccountMenuAnchor = 'header' | 'sidebar';
 type AdminRole = AdminUserRole;
 type AdminUserPageSize = (typeof adminUserPageSizeOptions)[number];
 
@@ -1170,6 +1181,7 @@ const shareRequestFilters: Array<{ value: ShareRequestFilter; label: string }> =
   { value: 'CONFIDENTIAL', label: 'Mật' },
   { value: 'RESTRICTED', label: 'Hạn chế' },
 ];
+const shareReviewPageSize = 5;
 
 const documentStatusFilters: Array<{ value: DocumentStatusFilter; label: string }> = [
   { value: 'ALL', label: 'Tất cả trạng thái' },
@@ -1308,6 +1320,33 @@ export function toInitials(name: string): string {
     .join('');
 }
 
+function AccountMenu({
+  onOpenInfo,
+  onOpenPassword,
+  onLogout,
+}: {
+  onOpenInfo: () => void;
+  onOpenPassword: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div className="account-menu" role="menu" aria-label="Tài khoản">
+      <button type="button" role="menuitem" onClick={onOpenInfo}>
+        <CircleUserRound size={16} />
+        Thông tin tài khoản
+      </button>
+      <button type="button" role="menuitem" onClick={onOpenPassword}>
+        <KeyRound size={16} />
+        Đổi mật khẩu
+      </button>
+      <button type="button" role="menuitem" onClick={onLogout}>
+        <LogOut size={16} />
+        Đăng xuất
+      </button>
+    </div>
+  );
+}
+
 export function NavContent({
   onNavigate,
   activeView = 'OVERVIEW',
@@ -1319,6 +1358,13 @@ export function NavContent({
   storageQuotaBytes = 50 * 1024 ** 3,
   canManageSystem = false,
   canViewAnalytics = false,
+  canReviewShareRequests = false,
+  accountMenuOpen = false,
+  onToggleAccountMenu,
+  onOpenAccountInfo,
+  onOpenPassword,
+  onLogout,
+  accountMenuContainerRef,
 }: {
   onNavigate?: (view?: MainView) => void;
   activeView?: MainView;
@@ -1330,8 +1376,20 @@ export function NavContent({
   storageQuotaBytes?: number;
   canManageSystem?: boolean;
   canViewAnalytics?: boolean;
+  canReviewShareRequests?: boolean;
+  accountMenuOpen?: boolean;
+  onToggleAccountMenu?: () => void;
+  onOpenAccountInfo?: () => void;
+  onOpenPassword?: () => void;
+  onLogout?: () => void;
+  accountMenuContainerRef?: RefObject<HTMLDivElement | null> | undefined;
 }) {
   const initials = toInitials(displayName);
+  const canOpenAccountMenu =
+    Boolean(onToggleAccountMenu) &&
+    Boolean(onOpenAccountInfo) &&
+    Boolean(onOpenPassword) &&
+    Boolean(onLogout);
   const storagePercent =
     storageQuotaBytes > 0
       ? Math.min(100, Math.round((storageUsedBytes / storageQuotaBytes) * 100))
@@ -1383,6 +1441,25 @@ export function NavContent({
             </li>
           ))}
         </ul>
+        {canReviewShareRequests && (
+          <>
+            <p className="nav-eyebrow nav-eyebrow--admin">Duyệt</p>
+            <ul className="nav-list">
+              <li>
+                <button
+                  className={activeView === 'SHARE_REVIEWS' ? 'nav-link is-active' : 'nav-link'}
+                  onClick={() => {
+                    onViewChange?.('SHARE_REVIEWS');
+                    onNavigate?.('SHARE_REVIEWS');
+                  }}
+                >
+                  <ShieldCheck size={18} strokeWidth={1.7} />
+                  <span>Duyệt chia sẻ</span>
+                </button>
+              </li>
+            </ul>
+          </>
+        )}
         {(canManageSystem || canViewAnalytics) && (
           <>
             <p className="nav-eyebrow nav-eyebrow--admin">Hệ thống</p>
@@ -1445,14 +1522,40 @@ export function NavContent({
         <small>{storagePercent}% đã sử dụng</small>
       </div>
 
-      <button className="profile-chip" onClick={() => onNavigate?.()}>
-        <span className="avatar">{initials}</span>
-        <span>
-          <strong>{displayName}</strong>
-          <small>{departmentId}</small>
-        </span>
-        <ChevronRight size={16} />
-      </button>
+      <div className="profile-chip-wrapper" ref={accountMenuContainerRef}>
+        <button
+          className="profile-chip"
+          type="button"
+          aria-label={
+            canOpenAccountMenu
+              ? `Mở menu người dùng ${displayName || initials}`
+              : `Mở tài khoản ${displayName || initials}`
+          }
+          aria-haspopup={canOpenAccountMenu ? 'menu' : undefined}
+          aria-expanded={canOpenAccountMenu ? accountMenuOpen : undefined}
+          onClick={() => {
+            if (canOpenAccountMenu) {
+              onToggleAccountMenu?.();
+              return;
+            }
+            onNavigate?.();
+          }}
+        >
+          <span className="avatar">{initials}</span>
+          <span>
+            <strong>{displayName}</strong>
+            <small>{departmentId}</small>
+          </span>
+          <ChevronRight size={16} />
+        </button>
+        {canOpenAccountMenu && accountMenuOpen && (
+          <AccountMenu
+            onOpenInfo={onOpenAccountInfo!}
+            onOpenPassword={onOpenPassword!}
+            onLogout={onLogout!}
+          />
+        )}
+      </div>
 
     </>
   );
@@ -1562,12 +1665,14 @@ export function App() {
   const [shareReviewMessage, setShareReviewMessage] = useState('');
   const [reviewingShareRequestId, setReviewingShareRequestId] = useState<string | null>(null);
   const [shareRequestFilter, setShareRequestFilter] = useState<ShareRequestFilter>('ALL');
+  const [shareRequestPage, setShareRequestPage] = useState(1);
   const [rejectingShareRequest, setRejectingShareRequest] =
     useState<DepartmentShareRequestSummary | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectionError, setRejectionError] = useState('');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [accountMenuAnchor, setAccountMenuAnchor] = useState<AccountMenuAnchor>('header');
   const [accountDialog, setAccountDialog] = useState<AccountDialog | null>(null);
   const [accountDisplayNameInput, setAccountDisplayNameInput] = useState('');
   const [accountProfileSubmitting, setAccountProfileSubmitting] = useState(false);
@@ -1597,9 +1702,15 @@ export function App() {
   const shareReviewPanelRef = useRef<HTMLElement | null>(null);
   const analyticsDrilldownPanelRef = useRef<HTMLElement | null>(null);
   const documentMenuRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const shareDepartmentSelectRef = useRef<HTMLSelectElement | null>(null);
   const adminAuditRequestSeqRef = useRef(0);
   const analyticsEventsRequestSeqRef = useRef(0);
+
+  function toggleAccountMenu(anchor: AccountMenuAnchor): void {
+    setAccountMenuAnchor(anchor);
+    setAccountMenuOpen((open) => (accountMenuAnchor === anchor ? !open : true));
+  }
 
   // currentUser luôn có giá trị khi App được render (ProtectedRoute đảm bảo điều này)
   const displayName = currentUser?.displayName ?? '';
@@ -1630,6 +1741,7 @@ export function App() {
   const isBookmarkedView = activeView === 'BOOKMARKED_DOCUMENTS';
   const isDepartmentsView = activeView === 'DEPARTMENTS';
   const isDepartmentView = activeView === 'DEPARTMENT_DOCUMENTS';
+  const isShareReviewsView = activeView === 'SHARE_REVIEWS';
   const isAdminView = activeView === 'ADMIN';
   const isAdminAuditView = activeView === 'ADMIN_AUDIT';
   const isAnalyticsView = activeView === 'ANALYTICS';
@@ -1671,7 +1783,7 @@ export function App() {
                       ? `Tài liệu phòng ${selectedDepartmentLabel}`
                       : 'Tất cả tài liệu';
   const pageDescription = isOverviewView
-    ? 'Phiên bản, quyền truy cập và trạng thái kiểm tra được tập trung tại một nơi.'
+    ? ''
     : isSharedView
       ? 'Các tài liệu bạn có quyền xem nhờ phạm vi chia sẻ.'
       : isRecentView
@@ -1681,14 +1793,14 @@ export function App() {
             : isDepartmentsView
               ? 'Chọn phòng ban để xem tài liệu theo phạm vi quyền truy cập của bạn.'
               : isAdminView
-                ? 'Theo dõi người dùng, phòng ban và vai trò từ AWS Cognito.'
+                ? ''
                 : isAdminAuditView
                   ? 'Theo dõi các thao tác quản trị tài khoản nội bộ gần nhất.'
                   : isAnalyticsView
                     ? 'Theo dõi xu hướng upload, tải xuống, chia sẻ và kiểm tra an toàn.'
                     : isDepartmentView
                       ? `Danh sách tài liệu thuộc phòng ${selectedDepartmentLabel}.`
-                      : 'Danh sách tài liệu thật với bộ lọc, sắp xếp và phân trang tập trung.';
+                      : '';
   const analyticsSecuritySignals = analyticsSummary
     ? getAnalyticsSecuritySignals(analyticsSummary)
     : null;
@@ -1834,6 +1946,23 @@ export function App() {
     if (shareRequestFilter === 'ALL') return shareRequests;
     return shareRequests.filter((request) => request.classification === shareRequestFilter);
   }, [shareRequestFilter, shareRequests]);
+  const shareReviewTotalPages = Math.max(
+    1,
+    Math.ceil(filteredShareRequests.length / shareReviewPageSize),
+  );
+  const shareReviewCurrentPage = Math.min(shareRequestPage, shareReviewTotalPages);
+  const shareReviewStartIndex =
+    filteredShareRequests.length === 0
+      ? 0
+      : (shareReviewCurrentPage - 1) * shareReviewPageSize;
+  const shareReviewEndIndex = Math.min(
+    shareReviewCurrentPage * shareReviewPageSize,
+    filteredShareRequests.length,
+  );
+  const paginatedShareRequests = filteredShareRequests.slice(
+    shareReviewStartIndex,
+    shareReviewEndIndex,
+  );
 
   const refreshDocuments = useCallback(async (showLoading = false): Promise<void> => {
     if (showLoading) setDocumentsLoading(true);
@@ -2308,11 +2437,12 @@ export function App() {
   useEffect(() => {
     if (
       (!canManageSystem && (activeView === 'ADMIN' || activeView === 'ADMIN_AUDIT')) ||
-      (!canViewAnalytics && activeView === 'ANALYTICS')
+      (!canViewAnalytics && activeView === 'ANALYTICS') ||
+      (!canReviewShareRequests && activeView === 'SHARE_REVIEWS')
     ) {
       setActiveView('OVERVIEW');
     }
-  }, [activeView, canManageSystem, canViewAnalytics]);
+  }, [activeView, canManageSystem, canReviewShareRequests, canViewAnalytics]);
 
   useEffect(() => {
     if (activeView === 'RECENT_DOCUMENTS' && documentSort !== 'UPDATED_DESC') {
@@ -2484,6 +2614,29 @@ export function App() {
       document.removeEventListener('keydown', handleEscape);
     };
   }, [openDocumentMenuId]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+
+    function handleOutsideMouseDown(event: MouseEvent): void {
+      const target = event.target;
+      if (target instanceof Node && accountMenuRef.current?.contains(target)) return;
+      setAccountMenuOpen(false);
+    }
+
+    function handleEscape(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideMouseDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideMouseDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (!shareDialogDocument) return;
@@ -3031,6 +3184,16 @@ export function App() {
           storageQuotaBytes={storageQuotaBytes}
           canManageSystem={canManageSystem}
           canViewAnalytics={canViewAnalytics}
+          canReviewShareRequests={canReviewShareRequests}
+          accountMenuOpen={accountMenuOpen && accountMenuAnchor === 'sidebar'}
+          onToggleAccountMenu={() => toggleAccountMenu('sidebar')}
+          onOpenAccountInfo={openAccountInfoDialog}
+          onOpenPassword={openPasswordDialog}
+          onLogout={() => {
+            setAccountMenuOpen(false);
+            logout();
+          }}
+          accountMenuContainerRef={accountMenuAnchor === 'sidebar' ? accountMenuRef : undefined}
         />
       </aside>
 
@@ -3059,6 +3222,16 @@ export function App() {
               storageQuotaBytes={storageQuotaBytes}
               canManageSystem={canManageSystem}
               canViewAnalytics={canViewAnalytics}
+              canReviewShareRequests={canReviewShareRequests}
+              accountMenuOpen={accountMenuOpen && accountMenuAnchor === 'sidebar'}
+              onToggleAccountMenu={() => toggleAccountMenu('sidebar')}
+              onOpenAccountInfo={openAccountInfoDialog}
+              onOpenPassword={openPasswordDialog}
+              onLogout={() => {
+                setAccountMenuOpen(false);
+                logout();
+              }}
+              accountMenuContainerRef={accountMenuAnchor === 'sidebar' ? accountMenuRef : undefined}
               onNavigate={() => setMobileNavOpen(false)}
             />
           </div>
@@ -3092,49 +3265,28 @@ export function App() {
             onClose={() => setNotificationsOpen(false)}
             onNotificationClick={handleNotificationClick}
           />
-          <div className="account-menu-wrapper">
+          <div className="account-menu-wrapper" ref={accountMenuAnchor === 'header' ? accountMenuRef : undefined}>
             <button
               className="account-button"
               aria-label={`Mở tài khoản ${displayName || initials}`}
               aria-haspopup="menu"
-              aria-expanded={accountMenuOpen}
-              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen && accountMenuAnchor === 'header'}
+              onClick={() => toggleAccountMenu('header')}
               title="Mở tài khoản"
             >
               <CircleUserRound size={20} />
               <span>{displayName || initials}</span>
               <ChevronDown size={15} />
             </button>
-            {accountMenuOpen && (
-              <div className="account-menu" role="menu" aria-label="Tài khoản">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={openAccountInfoDialog}
-                >
-                  <CircleUserRound size={16} />
-                  Thông tin tài khoản
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={openPasswordDialog}
-                >
-                  <KeyRound size={16} />
-                  Đổi mật khẩu
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    logout();
-                  }}
-                >
-                  <LogOut size={16} />
-                  Đăng xuất
-                </button>
-              </div>
+            {accountMenuOpen && accountMenuAnchor === 'header' && (
+              <AccountMenu
+                onOpenInfo={openAccountInfoDialog}
+                onOpenPassword={openPasswordDialog}
+                onLogout={() => {
+                  setAccountMenuOpen(false);
+                  logout();
+                }}
+              />
             )}
           </div>
         </header>
@@ -3324,7 +3476,7 @@ export function App() {
             <div>
               <p className="section-kicker">{pageKicker}</p>
               <h1 id="page-title">{pageTitle}</h1>
-              <p>{pageDescription}</p>
+              {pageDescription && <p>{pageDescription}</p>}
             </div>
             {!isAdminView && !isAdminAuditView && !isAnalyticsView && (
               <button
@@ -4944,7 +5096,11 @@ export function App() {
                   <small>Đang chờ bạn phản hồi</small>
                 </span>
               </div>
-              <button className="text-action">
+              <button
+                className="text-action"
+                type="button"
+                onClick={() => handleViewChange('SHARE_REVIEWS')}
+              >
                 Xem hàng đợi
                 <ChevronRight size={16} />
               </button>
@@ -5069,7 +5225,183 @@ export function App() {
             </section>
           )}
 
-          {!isAdminView && !isAdminAuditView && !isAnalyticsView && !isDepartmentsView && (
+          {isShareReviewsView && canReviewShareRequests && (
+            <section className="document-panel share-review-page" aria-labelledby="share-review-heading">
+              <div className="panel-heading">
+                <div>
+                  <p className="section-kicker">Duyệt chia sẻ</p>
+                  <h2 id="share-review-heading">Yêu cầu chia sẻ chờ duyệt</h2>
+                  <small>{shareRequests.length} yêu cầu đang chờ</small>
+                </div>
+                <Users size={22} />
+              </div>
+
+              <div className="share-review-filters" aria-label="Lọc yêu cầu chia sẻ">
+                {shareRequestFilters.map((filter) => (
+                  <button
+                    key={filter.value}
+                    className={
+                      shareRequestFilter === filter.value
+                        ? 'share-review-filter is-active'
+                        : 'share-review-filter'
+                    }
+                    type="button"
+                    aria-pressed={shareRequestFilter === filter.value}
+                    onClick={() => {
+                      setShareRequestFilter(filter.value);
+                      setShareRequestPage(1);
+                    }}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+
+              {shareRequestsError && (
+                <p className="document-load-error" role="alert">
+                  {shareRequestsError}
+                </p>
+              )}
+              {shareReviewMessage && (
+                <p className="share-review-message" role="status">
+                  {shareReviewMessage}
+                </p>
+              )}
+
+              {shareRequests.length === 0 && !shareRequestsError ? (
+                <p className="share-review-empty">Không có yêu cầu nào đang chờ.</p>
+              ) : filteredShareRequests.length === 0 && !shareRequestsError ? (
+                <p className="share-review-empty">Không có yêu cầu phù hợp bộ lọc.</p>
+              ) : (
+                <>
+                  <ul className="share-review-list share-review-list--page">
+                    {paginatedShareRequests.map((request) => (
+                      <li key={request.shareRequestId}>
+                        <div>
+                          <strong>{request.title}</strong>
+                          <span className="share-review-label">
+                            {classificationLabels[request.classification]}
+                          </span>
+                          <dl>
+                            <div>
+                              <dt>Sở hữu</dt>
+                              <dd>{request.sourceDepartmentId}</dd>
+                            </div>
+                            <div>
+                              <dt>Nhận</dt>
+                              <dd>{request.targetDepartmentId}</dd>
+                            </div>
+                          </dl>
+                          <small>
+                            {request.requestedByEmail} · {formatUpdatedAt(request.createdAt)}
+                          </small>
+                        </div>
+                        <div className="share-review-actions">
+                          <button
+                            className="quiet-button"
+                            disabled={reviewingShareRequestId === request.shareRequestId}
+                            onClick={() => void handleApproveShareRequest(request.shareRequestId)}
+                          >
+                            Duyệt
+                          </button>
+                          <button
+                            className="quiet-button quiet-button--danger"
+                            disabled={reviewingShareRequestId === request.shareRequestId}
+                            onClick={() => openRejectShareRequest(request)}
+                          >
+                            Từ chối
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <div
+                    className="document-pagination share-review-pagination"
+                    aria-label="Phân trang yêu cầu chia sẻ"
+                  >
+                    <p>
+                      Đang xem {shareReviewStartIndex + 1}-{shareReviewEndIndex} trong{' '}
+                      {filteredShareRequests.length} yêu cầu
+                    </p>
+                    <div>
+                      <button
+                        className="quiet-button"
+                        type="button"
+                        disabled={shareReviewCurrentPage <= 1}
+                        onClick={() =>
+                          setShareRequestPage((page) => Math.max(1, page - 1))
+                        }
+                      >
+                        Trước
+                      </button>
+                      <span>
+                        Trang {shareReviewCurrentPage} / {shareReviewTotalPages}
+                      </span>
+                      <button
+                        className="quiet-button"
+                        type="button"
+                        disabled={shareReviewCurrentPage >= shareReviewTotalPages}
+                        onClick={() =>
+                          setShareRequestPage((page) =>
+                            Math.min(shareReviewTotalPages, page + 1),
+                          )
+                        }
+                      >
+                        Sau
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {rejectingShareRequest && (
+                <form className="share-reject-form" onSubmit={handleRejectShareRequest}>
+                  <div>
+                    <p className="section-kicker">Lý do từ chối</p>
+                    <strong>{rejectingShareRequest?.title}</strong>
+                  </div>
+                  <label>
+                    <span className="sr-only">Lý do từ chối</span>
+                    <textarea
+                      value={rejectionReason}
+                      onChange={(event) => setRejectionReason(event.target.value)}
+                      placeholder="Nhập lý do để người yêu cầu biết cần điều chỉnh gì."
+                      disabled={reviewingShareRequestId === rejectingShareRequest?.shareRequestId}
+                      rows={3}
+                    />
+                  </label>
+                  {rejectionError && (
+                    <p className="share-reject-error" role="alert">
+                      {rejectionError}
+                    </p>
+                  )}
+                  <div className="share-review-actions">
+                    <button
+                      className="quiet-button quiet-button--danger"
+                      type="submit"
+                      disabled={reviewingShareRequestId === rejectingShareRequest?.shareRequestId}
+                    >
+                      Xác nhận từ chối
+                    </button>
+                    <button
+                      className="quiet-button"
+                      type="button"
+                      disabled={reviewingShareRequestId === rejectingShareRequest?.shareRequestId}
+                      onClick={closeRejectShareRequest}
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+          )}
+
+          {!isAdminView &&
+            !isAdminAuditView &&
+            !isAnalyticsView &&
+            !isDepartmentsView &&
+            !isShareReviewsView && (
             <div className={isOverviewView ? 'content-grid' : 'content-grid content-grid--single'}>
               <section className="document-panel" aria-labelledby="recent-heading">
                 <div className="panel-heading">
@@ -5529,7 +5861,7 @@ export function App() {
 
               {isOverviewView && (
                 <aside className="activity-panel" aria-labelledby="activity-heading">
-                  {canReviewShareRequests && (
+                  {false && canReviewShareRequests && (
                     <section
                       ref={shareReviewPanelRef}
                       className="share-review-panel"
@@ -5627,7 +5959,7 @@ export function App() {
                         <form className="share-reject-form" onSubmit={handleRejectShareRequest}>
                           <div>
                             <p className="section-kicker">Lý do từ chối</p>
-                            <strong>{rejectingShareRequest.title}</strong>
+                            <strong>{rejectingShareRequest?.title}</strong>
                           </div>
                           <label>
                             <span className="sr-only">Lý do từ chối</span>
@@ -5636,7 +5968,7 @@ export function App() {
                               onChange={(event) => setRejectionReason(event.target.value)}
                               placeholder="Nhập lý do để người yêu cầu biết cần điều chỉnh gì."
                               disabled={
-                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                                reviewingShareRequestId === rejectingShareRequest?.shareRequestId
                               }
                               rows={3}
                             />
@@ -5651,7 +5983,7 @@ export function App() {
                               className="quiet-button quiet-button--danger"
                               type="submit"
                               disabled={
-                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                                reviewingShareRequestId === rejectingShareRequest?.shareRequestId
                               }
                             >
                               Xác nhận từ chối
@@ -5660,7 +5992,7 @@ export function App() {
                               className="quiet-button"
                               type="button"
                               disabled={
-                                reviewingShareRequestId === rejectingShareRequest.shareRequestId
+                                reviewingShareRequestId === rejectingShareRequest?.shareRequestId
                               }
                               onClick={closeRejectShareRequest}
                             >
@@ -5677,7 +6009,16 @@ export function App() {
                       <p className="section-kicker">Dòng thời gian</p>
                       <h2 id="activity-heading">Hoạt động gần đây</h2>
                     </div>
-                    <History size={19} />
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label="Làm mới hoạt động gần đây"
+                      title="Làm mới hoạt động gần đây"
+                      disabled={documentsLoading}
+                      onClick={() => void refreshDocuments(true)}
+                    >
+                      <History size={19} />
+                    </button>
                   </div>
 
                   {dashboardActivities.length === 0 ? (
@@ -5704,10 +6045,16 @@ export function App() {
                     </div>
                   </div>
 
-                  <button className="activity-link">
-                    Mở lịch sử đầy đủ
-                    <ChevronRight size={16} />
-                  </button>
+                  {canManageSystem && (
+                    <button
+                      className="activity-link"
+                      type="button"
+                      onClick={() => handleViewChange('ADMIN_AUDIT')}
+                    >
+                      Mở lịch sử đầy đủ
+                      <ChevronRight size={16} />
+                    </button>
+                  )}
                 </aside>
               )}
             </div>
