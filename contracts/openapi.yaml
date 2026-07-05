@@ -151,6 +151,9 @@ paths:
                 ADMIN_USER_DISABLED,
                 ADMIN_USER_ENABLED,
                 ADMIN_USER_PASSWORD_RESET,
+                DEPARTMENT_CREATED,
+                DEPARTMENT_UPDATED,
+                DEPARTMENT_ARCHIVED,
               ]
         - name: outcome
           in: query
@@ -191,6 +194,113 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /departments:
+    get:
+      operationId: listDepartments
+      summary: Liệt kê danh mục phòng ban
+      responses:
+        '200':
+          description: Danh sách phòng ban đang hoạt động
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DepartmentSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /admin/departments:
+    post:
+      operationId: createDepartment
+      summary: Tạo phòng ban cho System Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDepartmentRequest'
+      responses:
+        '201':
+          description: Phòng ban đã được tạo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item:
+                    $ref: '#/components/schemas/DepartmentSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/departments/{departmentId}:
+    parameters:
+      - name: departmentId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateDepartment
+      summary: Đổi tên phòng ban cho System Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDepartmentRequest'
+      responses:
+        '200':
+          description: Phòng ban đã được cập nhật
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item:
+                    $ref: '#/components/schemas/DepartmentSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: archiveDepartment
+      summary: Xóa mềm phòng ban tự tạo nếu chưa có tài liệu
+      responses:
+        '200':
+          description: Phòng ban đã được ẩn khỏi danh mục
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item:
+                    $ref: '#/components/schemas/DepartmentSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /analytics/summary:
     get:
       operationId: getAnalyticsSummary
@@ -659,6 +769,51 @@ components:
           type: string
           minLength: 8
           description: Bắt buộc khi action là RESET_PASSWORD.
+    DepartmentSummary:
+      type: object
+      required: [departmentId, name, status, isSystem, documentCount, createdAt, updatedAt]
+      properties:
+        departmentId:
+          type: string
+          minLength: 2
+          maxLength: 12
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+        status:
+          type: string
+          enum: [ACTIVE, ARCHIVED]
+        isSystem:
+          type: boolean
+        documentCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateDepartmentRequest:
+      type: object
+      required: [departmentId, name]
+      properties:
+        departmentId:
+          type: string
+          pattern: '^[A-Z0-9_]{2,12}$'
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
+    UpdateDepartmentRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 80
     AdminAuditEvent:
       type: object
       required: [eventId, action, actorId, targetEmail, outcome, occurredAt]
@@ -674,6 +829,9 @@ components:
               ADMIN_USER_DISABLED,
               ADMIN_USER_ENABLED,
               ADMIN_USER_PASSWORD_RESET,
+              DEPARTMENT_CREATED,
+              DEPARTMENT_UPDATED,
+              DEPARTMENT_ARCHIVED,
             ]
         actorId:
           type: string
@@ -682,7 +840,6 @@ components:
           format: email
         targetEmail:
           type: string
-          format: email
         targetDepartmentId:
           type: string
         targetRoles:

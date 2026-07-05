@@ -271,6 +271,26 @@ export class DmsStack extends cdk.Stack {
       }),
     );
 
+    const departmentsFunction = new lambda.Function(this, 'DepartmentsFunction', {
+      code: lambda.Code.fromAsset(path.join(currentDirectory, '../../functions/dist')),
+      handler: 'handlers/departments.handler',
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(10),
+      tracing: lambda.Tracing.ACTIVE,
+      logGroup: new logs.LogGroup(this, 'DepartmentsFunctionLogs', {
+        retention: isProduction ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.TWO_WEEKS,
+        removalPolicy,
+      }),
+      environment: {
+        TABLE_NAME: table.tableName,
+        ENVIRONMENT_NAME: props.environmentName,
+        CORS_ALLOW_ORIGIN: corsAllowOrigin,
+      },
+    });
+    table.grantReadWriteData(departmentsFunction);
+
     const analyticsFunction = new lambda.Function(this, 'AnalyticsFunction', {
       code: lambda.Code.fromAsset(path.join(currentDirectory, '../../functions/dist')),
       handler: 'handlers/analytics.handler',
@@ -642,6 +662,40 @@ export class DmsStack extends cdk.Stack {
         authorizer,
         authorizationType: apigateway.AuthorizationType.COGNITO,
       });
+
+    const departmentsResource = api.root.addResource('departments');
+    departmentsResource.addMethod('GET', new apigateway.LambdaIntegration(departmentsFunction), {
+      authorizer,
+      authorizationType: apigateway.AuthorizationType.COGNITO,
+    });
+    const adminDepartmentsResource = api.root
+      .getResource('admin')!
+      .addResource('departments');
+    adminDepartmentsResource.addMethod(
+      'POST',
+      new apigateway.LambdaIntegration(departmentsFunction),
+      {
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+      },
+    );
+    const adminDepartmentResource = adminDepartmentsResource.addResource('{departmentId}');
+    adminDepartmentResource.addMethod(
+      'PATCH',
+      new apigateway.LambdaIntegration(departmentsFunction),
+      {
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+      },
+    );
+    adminDepartmentResource.addMethod(
+      'DELETE',
+      new apigateway.LambdaIntegration(departmentsFunction),
+      {
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+      },
+    );
 
     const analyticsResource = api.root.addResource('analytics');
     analyticsResource.addResource('summary').addMethod('GET', new apigateway.LambdaIntegration(analyticsFunction), {

@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   updateAdminUser: vi.fn(),
   getAnalyticsEvents: vi.fn(),
   getAnalyticsSummary: vi.fn(),
+  archiveDepartment: vi.fn(),
+  createDepartment: vi.fn(),
+  listDepartments: vi.fn(),
+  updateDepartment: vi.fn(),
   updateDisplayName: vi.fn(),
   changePassword: vi.fn(),
   listDocuments: vi.fn(),
@@ -66,6 +70,13 @@ vi.mock('./lib/admin-users', () => ({
 vi.mock('./lib/analytics', () => ({
   getAnalyticsEvents: mocks.getAnalyticsEvents,
   getAnalyticsSummary: mocks.getAnalyticsSummary,
+}));
+
+vi.mock('./lib/departments', () => ({
+  archiveDepartment: mocks.archiveDepartment,
+  createDepartment: mocks.createDepartment,
+  listDepartments: mocks.listDepartments,
+  updateDepartment: mocks.updateDepartment,
 }));
 
 vi.mock('./lib/documents', async (importOriginal) => ({
@@ -154,6 +165,36 @@ const pendingShareRequests = [
     targetDepartmentId: 'SA',
     requestedByEmail: 'dev@example.com',
     createdAt: '2026-06-24T03:10:00.000Z',
+  },
+];
+
+const defaultDepartments = [
+  {
+    departmentId: 'HR',
+    name: 'Nhân sự',
+    status: 'ACTIVE',
+    isSystem: true,
+    documentCount: 0,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  },
+  {
+    departmentId: 'TECH',
+    name: 'Kỹ thuật',
+    status: 'ACTIVE',
+    isSystem: true,
+    documentCount: 1,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
+  },
+  {
+    departmentId: 'SA',
+    name: 'Kinh doanh',
+    status: 'ACTIVE',
+    isSystem: true,
+    documentCount: 0,
+    createdAt: '1970-01-01T00:00:00.000Z',
+    updatedAt: '1970-01-01T00:00:00.000Z',
   },
 ];
 
@@ -556,6 +597,10 @@ describe('App', () => {
     mocks.updateAdminUser.mockReset();
     mocks.getAnalyticsEvents.mockReset();
     mocks.getAnalyticsSummary.mockReset();
+    mocks.archiveDepartment.mockReset();
+    mocks.createDepartment.mockReset();
+    mocks.listDepartments.mockReset();
+    mocks.updateDepartment.mockReset();
     mocks.updateDisplayName.mockReset();
     mocks.changePassword.mockReset();
     mocks.listDocuments.mockReset();
@@ -567,6 +612,7 @@ describe('App', () => {
     mocks.triggerBrowserDownload.mockReset();
     mocks.listAdminUsers.mockResolvedValue(adminUsers);
     mocks.listAdminAuditEvents.mockResolvedValue({ items: [adminAuditEvents[0]] });
+    mocks.listDepartments.mockResolvedValue(defaultDepartments);
     mocks.getAnalyticsSummary.mockResolvedValue(analyticsSummary);
     mocks.getAnalyticsEvents.mockResolvedValue({
       range: { days: 7, from: '2026-06-26', to: '2026-07-02' },
@@ -1516,6 +1562,29 @@ describe('App', () => {
       ...mocks.currentUser,
       roles: ['SYSTEM_ADMIN'],
     };
+    mocks.createDepartment.mockResolvedValue({
+      departmentId: 'FIN',
+      name: 'Tài chính',
+      status: 'ACTIVE',
+      isSystem: false,
+      documentCount: 0,
+      createdAt: '2026-07-04T08:00:00.000Z',
+      updatedAt: '2026-07-04T08:00:00.000Z',
+    });
+    mocks.listDepartments
+      .mockResolvedValueOnce(defaultDepartments)
+      .mockResolvedValueOnce([
+        ...defaultDepartments,
+        {
+          departmentId: 'FIN',
+          name: 'Tài chính',
+          status: 'ACTIVE',
+          isSystem: false,
+          documentCount: 0,
+          createdAt: '2026-07-04T08:00:00.000Z',
+          updatedAt: '2026-07-04T08:00:00.000Z',
+        },
+      ]);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
@@ -1532,10 +1601,15 @@ describe('App', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo phòng ban' }));
 
+    await waitFor(() =>
+      expect(mocks.createDepartment).toHaveBeenCalledWith({
+        departmentId: 'FIN',
+        name: 'Tài chính',
+      }),
+    );
     expect(screen.queryByRole('dialog', { name: 'Tạo phòng ban' })).not.toBeInTheDocument();
     expect(screen.getByText('Đã tạo phòng ban Tài chính.')).toBeInTheDocument();
     expect(getDepartmentOpenButton('Tài chính')).toBeEnabled();
-    expect(window.localStorage.getItem('dms:custom-departments')).toContain('FIN');
   });
 
   it('cho System Admin sửa và xóa phòng ban tự tạo', async () => {
@@ -1543,27 +1617,46 @@ describe('App', () => {
       ...mocks.currentUser,
       roles: ['SYSTEM_ADMIN'],
     };
-    window.localStorage.setItem(
-      'dms:custom-departments',
-      JSON.stringify([{ id: 'FIN', label: 'Tài chính' }]),
-    );
+    const financeDepartment = {
+      departmentId: 'FIN',
+      name: 'Tài chính',
+      status: 'ACTIVE',
+      isSystem: false,
+      documentCount: 0,
+      createdAt: '2026-07-04T08:00:00.000Z',
+      updatedAt: '2026-07-04T08:00:00.000Z',
+    };
+    const operationsDepartment = {
+      ...financeDepartment,
+      name: 'Vận hành',
+      updatedAt: '2026-07-04T08:05:00.000Z',
+    };
+    mocks.updateDepartment.mockResolvedValue(operationsDepartment);
+    mocks.archiveDepartment.mockResolvedValue({
+      ...operationsDepartment,
+      status: 'ARCHIVED',
+    });
+    mocks.listDepartments
+      .mockResolvedValueOnce([...defaultDepartments, financeDepartment])
+      .mockResolvedValueOnce([...defaultDepartments, operationsDepartment])
+      .mockResolvedValueOnce(defaultDepartments);
     renderApp();
 
     await screen.findByText('Báo cáo tuần kỹ thuật');
 
     openDepartmentsView();
     fireEvent.click(screen.getByRole('button', { name: 'Mở thao tác phòng Tài chính' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Đổi tên / mã' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Đổi tên' }));
 
     const editDialog = screen.getByRole('dialog', { name: 'Chỉnh sửa phòng ban' });
-    fireEvent.change(within(editDialog).getByLabelText('Mã phòng ban'), {
-      target: { value: 'OPS' },
-    });
     fireEvent.change(within(editDialog).getByLabelText('Tên phòng ban'), {
       target: { value: 'Vận hành' },
     });
     fireEvent.click(within(editDialog).getByRole('button', { name: 'Lưu thay đổi' }));
 
+    await waitFor(() =>
+      expect(mocks.updateDepartment).toHaveBeenCalledWith('FIN', { name: 'Vận hành' }),
+    );
     expect(screen.getByText('Đã cập nhật phòng ban Vận hành.')).toBeInTheDocument();
     expect(getDepartmentOpenButton('Vận hành')).toBeEnabled();
     expect(screen.queryByText('Tài chính')).not.toBeInTheDocument();
@@ -1572,9 +1665,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Xóa phòng ban' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xóa phòng ban' }));
 
+    await waitFor(() => expect(mocks.archiveDepartment).toHaveBeenCalledWith('FIN'));
     expect(screen.getByText('Đã xóa phòng ban Vận hành.')).toBeInTheDocument();
     expect(screen.queryByTitle('Mở tài liệu phòng Vận hành')).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('dms:custom-departments')).toBe('[]');
   });
 
   it('ẩn nút tạo phòng ban với nhân viên thường', async () => {

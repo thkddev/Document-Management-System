@@ -7,7 +7,10 @@ export type AdminAuditAction =
   | 'ADMIN_USER_UPDATED'
   | 'ADMIN_USER_DISABLED'
   | 'ADMIN_USER_ENABLED'
-  | 'ADMIN_USER_PASSWORD_RESET';
+  | 'ADMIN_USER_PASSWORD_RESET'
+  | 'DEPARTMENT_CREATED'
+  | 'DEPARTMENT_UPDATED'
+  | 'DEPARTMENT_ARCHIVED';
 
 export interface AdminUserSummary {
   id: string;

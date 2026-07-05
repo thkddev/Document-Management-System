@@ -68,6 +68,9 @@ export const adminAuditActions = [
   'ADMIN_USER_DISABLED',
   'ADMIN_USER_ENABLED',
   'ADMIN_USER_PASSWORD_RESET',
+  'DEPARTMENT_CREATED',
+  'DEPARTMENT_UPDATED',
+  'DEPARTMENT_ARCHIVED',
 ] as const;
 
 export type AdminAuditAction = (typeof adminAuditActions)[number];
@@ -88,6 +91,33 @@ export interface AdminAuditEvent {
 export interface ListAdminAuditEventsResponse {
   items: AdminAuditEvent[];
   nextCursor?: string;
+}
+
+export interface DepartmentSummary {
+  departmentId: string;
+  name: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  isSystem: boolean;
+  documentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListDepartmentsResponse {
+  items: DepartmentSummary[];
+}
+
+export interface CreateDepartmentRequest {
+  departmentId: string;
+  name: string;
+}
+
+export interface UpdateDepartmentRequest {
+  name: string;
+}
+
+export interface DepartmentResponse {
+  item: DepartmentSummary;
 }
 
 export const documentClassifications = [

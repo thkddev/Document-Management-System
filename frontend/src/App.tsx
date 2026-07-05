@@ -55,6 +55,13 @@ import {
   type AnalyticsSummary,
 } from './lib/analytics';
 import {
+  archiveDepartment,
+  createDepartment,
+  listDepartments,
+  updateDepartment,
+  type DepartmentSummary,
+} from './lib/departments';
+import {
   createDepartmentShare,
   createDownloadIntent as requestDownloadIntent,
   approveShareRequest,
@@ -335,6 +342,8 @@ export const departmentOptions = [
 interface DepartmentOption {
   id: string;
   label: string;
+  isSystem: boolean;
+  documentCount: number;
 }
 
 type DepartmentId = string;
@@ -1044,6 +1053,9 @@ const adminAuditActionLabels: Record<AdminAuditEvent['action'], string> = {
   ADMIN_USER_DISABLED: 'Khóa tài khoản',
   ADMIN_USER_ENABLED: 'Mở khóa tài khoản',
   ADMIN_USER_PASSWORD_RESET: 'Reset mật khẩu',
+  DEPARTMENT_CREATED: 'T\u1ea1o ph\u00f2ng ban',
+  DEPARTMENT_UPDATED: 'C\u1eadp nh\u1eadt ph\u00f2ng ban',
+  DEPARTMENT_ARCHIVED: 'X\u00f3a ph\u00f2ng ban',
 };
 
 const adminAuditActionFilters: Array<{ value: AdminAuditActionFilter; label: string }> = [
@@ -1053,6 +1065,9 @@ const adminAuditActionFilters: Array<{ value: AdminAuditActionFilter; label: str
   { value: 'ADMIN_USER_DISABLED', label: 'Khóa tài khoản' },
   { value: 'ADMIN_USER_ENABLED', label: 'Mở khóa tài khoản' },
   { value: 'ADMIN_USER_PASSWORD_RESET', label: 'Reset mật khẩu' },
+  { value: 'DEPARTMENT_CREATED', label: 'T\u1ea1o ph\u00f2ng ban' },
+  { value: 'DEPARTMENT_UPDATED', label: 'C\u1eadp nh\u1eadt ph\u00f2ng ban' },
+  { value: 'DEPARTMENT_ARCHIVED', label: 'X\u00f3a ph\u00f2ng ban' },
 ];
 
 const adminAuditOutcomeLabels: Record<AdminAuditEvent['outcome'], string> = {
@@ -1173,8 +1188,6 @@ const documentPageSizeOptions = [10, 20, 50] as const;
 const adminAuditPageSize = 10;
 const seenNotificationsStorageKey = 'dms:seen-notifications';
 const bookmarkedDocumentsStorageKey = 'dms:bookmarked-documents';
-const customDepartmentsStorageKey = 'dms:custom-departments';
-const departmentLabelOverridesStorageKey = 'dms:department-label-overrides';
 const storageQuotaBytes = 50 * 1024 ** 3;
 
 const processingStatuses = new Set<DocumentStatus>([
@@ -1244,75 +1257,26 @@ function persistBookmarkedDocumentIds(ids: ReadonlySet<string>): void {
   }
 }
 
-function readCustomDepartments(): DepartmentOption[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(customDepartmentsStorageKey);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is DepartmentOption =>
-          typeof item === 'object' &&
-          item !== null &&
-          typeof (item as DepartmentOption).id === 'string' &&
-          typeof (item as DepartmentOption).label === 'string',
-      )
-      .map((department) => ({
-        id: department.id.trim().toUpperCase(),
-        label: department.label.trim(),
-      }))
-      .filter((department) => department.id && department.label);
-  } catch {
-    return [];
-  }
+function toDepartmentOption(department: DepartmentSummary): DepartmentOption {
+  return {
+    id: department.departmentId,
+    label: department.name,
+    isSystem: department.isSystem,
+    documentCount: department.documentCount,
+  };
 }
 
-function persistCustomDepartments(departments: DepartmentOption[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(customDepartmentsStorageKey, JSON.stringify(departments));
-  } catch {
-    // Custom departments are a frontend-only convenience until the backend registry is added.
-  }
-}
-
-function readDepartmentLabelOverrides(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(departmentLabelOverridesStorageKey);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return Object.entries(parsed).reduce<Record<string, string>>((overrides, [key, value]) => {
-      if (typeof value !== 'string') return overrides;
-      const departmentId = key.trim().toUpperCase();
-      const label = value.trim();
-      if (departmentId && label) overrides[departmentId] = label;
-      return overrides;
-    }, {});
-  } catch {
-    return {};
-  }
-}
-
-function persistDepartmentLabelOverrides(overrides: Record<string, string>): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(departmentLabelOverridesStorageKey, JSON.stringify(overrides));
-  } catch {
-    // Department labels are local UI metadata for now.
-  }
+function defaultDepartmentOptions(): DepartmentOption[] {
+  return departmentOptions.map((department) => ({
+    ...department,
+    isSystem: true,
+    documentCount: 0,
+  }));
 }
 
 function departmentShortCode(departmentId: string): string {
   if (departmentId === 'TECH') return 'TE';
   return departmentId.slice(0, 2).toUpperCase();
-}
-
-function isDefaultDepartmentId(departmentId: string): boolean {
-  return departmentOptions.some((department) => department.id === departmentId);
 }
 
 function inferContentType(file: File): string {
@@ -1502,16 +1466,15 @@ export function App() {
   const navigate = useNavigate();
   const [activeView, setActiveView] = useState<MainView>('OVERVIEW');
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<DepartmentId | null>(null);
-  const [customDepartments, setCustomDepartments] =
-    useState<DepartmentOption[]>(readCustomDepartments);
-  const [departmentLabelOverrides, setDepartmentLabelOverrides] = useState<Record<string, string>>(
-    readDepartmentLabelOverrides,
-  );
+  const [departments, setDepartments] = useState<DepartmentOption[]>(defaultDepartmentOptions);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
+  const [departmentsError, setDepartmentsError] = useState('');
   const [createDepartmentOpen, setCreateDepartmentOpen] = useState(false);
   const [createDepartmentCode, setCreateDepartmentCode] = useState('');
   const [createDepartmentName, setCreateDepartmentName] = useState('');
   const [createDepartmentError, setCreateDepartmentError] = useState('');
   const [createDepartmentMessage, setCreateDepartmentMessage] = useState('');
+  const [departmentSubmitting, setDepartmentSubmitting] = useState(false);
   const [openDepartmentMenuId, setOpenDepartmentMenuId] = useState<string | null>(null);
   const [editingDepartment, setEditingDepartment] = useState<DepartmentOption | null>(null);
   const [editDepartmentCode, setEditDepartmentCode] = useState('');
@@ -1642,19 +1605,15 @@ export function App() {
   // currentUser luôn có giá trị khi App được render (ProtectedRoute đảm bảo điều này)
   const displayName = currentUser?.displayName ?? '';
   const departmentId = currentUser?.departmentId ?? '';
-  const allDepartmentOptions = useMemo(
-    () => [
-      ...departmentOptions.map((department) => ({
-        ...department,
-        label: departmentLabelOverrides[department.id] ?? department.label,
-      })),
-      ...customDepartments,
-    ],
-    [customDepartments, departmentLabelOverrides],
+  const allDepartmentOptions = departments;
+  const departmentLabelById = useCallback(
+    (id: string) =>
+      allDepartmentOptions.find((department) => department.id === id)?.label ??
+      departmentLabelFor(id),
+    [allDepartmentOptions],
   );
   const departmentLabel =
-    allDepartmentOptions.find((department) => department.id === departmentId)?.label ??
-    departmentId;
+    departmentLabelById(departmentId);
   const accountRoleLabel =
     currentUser?.roles.map((role) => adminRoleLabels[role]).join(', ') || 'Nhân viên';
   const canPublishToAllEmployees = currentUser?.roles.includes('SYSTEM_ADMIN') ?? false;
@@ -1774,15 +1733,15 @@ export function App() {
   ).length;
   const departmentCounts = useMemo(
     () =>
-      allDepartmentOptions.reduce(
-        (counts, department) => ({
-          ...counts,
-          [department.id]: documentSummaries.filter(
+      allDepartmentOptions.reduce((counts, department) => {
+        const localDocumentCount = documentSummaries.filter(
             (document) => document.departmentId === department.id,
-          ).length,
-        }),
-        {} as Record<DepartmentId, number>,
-      ),
+          ).length;
+        return {
+          ...counts,
+          [department.id]: Math.max(department.documentCount, localDocumentCount),
+        };
+      }, {} as Record<DepartmentId, number>),
     [allDepartmentOptions, documentSummaries],
   );
   const sharedDocumentCount = documentSummaries.filter((document) =>
@@ -1888,6 +1847,20 @@ export function App() {
       setDocumentsError('Không thể cập nhật danh sách tài liệu. Vui lòng thử lại.');
     } finally {
       if (showLoading) setDocumentsLoading(false);
+    }
+  }, []);
+
+  const refreshDepartments = useCallback(async (): Promise<void> => {
+    setDepartmentsLoading(true);
+    try {
+      const items = await listDepartments();
+      setDepartments(items.map(toDepartmentOption));
+      setDepartmentsError('');
+    } catch {
+      setDepartments(defaultDepartmentOptions());
+      setDepartmentsError('KhÃ´ng thá»ƒ táº£i danh má»¥c phÃ²ng ban. Vui lÃ²ng thá»­ láº¡i.');
+    } finally {
+      setDepartmentsLoading(false);
     }
   }, []);
 
@@ -2206,6 +2179,10 @@ export function App() {
   useEffect(() => {
     void refreshDocuments(true);
   }, [refreshDocuments]);
+
+  useEffect(() => {
+    void refreshDepartments();
+  }, [refreshDepartments]);
 
   useEffect(() => {
     if (isAdminView && canManageSystem) {
@@ -2611,7 +2588,7 @@ export function App() {
       });
 
       await uploadFileToSignedUrl(uploadFile, intent);
-      await refreshDocuments();
+      await Promise.all([refreshDocuments(), refreshDepartments()]);
       setUploadMessage('File đã được gửi vào vùng kiểm tra. Trạng thái sẽ tự động cập nhật.');
       setUploadTitle('');
       setUploadAccessScope('DEPARTMENT');
@@ -2803,18 +2780,18 @@ export function App() {
     setDeleteDepartmentError('');
   }
 
-  function handleCreateDepartmentSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function handleCreateDepartmentSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const departmentCode = createDepartmentCode.trim().toUpperCase();
     const departmentName = createDepartmentName.trim();
 
     if (!/^[A-Z0-9_]{2,12}$/.test(departmentCode)) {
-      setCreateDepartmentError('Mã phòng ban cần 2-12 ký tự chữ hoa, số hoặc dấu gạch dưới.');
+      setCreateDepartmentError('M\u00e3 ph\u00f2ng ban c\u1ea7n 2-12 k\u00fd t\u1ef1 ch\u1eef hoa, s\u1ed1 ho\u1eb7c d\u1ea5u g\u1ea1ch d\u01b0\u1edbi.');
       return;
     }
 
     if (departmentName.length < 2) {
-      setCreateDepartmentError('Tên phòng ban cần ít nhất 2 ký tự.');
+      setCreateDepartmentError('T\u00ean ph\u00f2ng ban c\u1ea7n \u00edt nh\u1ea5t 2 k\u00fd t\u1ef1.');
       return;
     }
 
@@ -2824,15 +2801,23 @@ export function App() {
           department.id.toLocaleLowerCase('en') === departmentCode.toLocaleLowerCase('en'),
       )
     ) {
-      setCreateDepartmentError('Mã phòng ban này đã tồn tại.');
+      setCreateDepartmentError('M\u00e3 ph\u00f2ng ban n\u00e0y \u0111\u00e3 t\u1ed3n t\u1ea1i.');
       return;
     }
 
-    const nextDepartments = [...customDepartments, { id: departmentCode, label: departmentName }];
-    setCustomDepartments(nextDepartments);
-    persistCustomDepartments(nextDepartments);
-    setCreateDepartmentMessage(`Đã tạo phòng ban ${departmentName}.`);
-    closeCreateDepartmentDialog();
+    setDepartmentSubmitting(true);
+    try {
+      const created = await createDepartment({ departmentId: departmentCode, name: departmentName });
+      await refreshDepartments();
+      setCreateDepartmentMessage(`\u0110\u00e3 t\u1ea1o ph\u00f2ng ban ${created.name}.`);
+      closeCreateDepartmentDialog();
+    } catch (err) {
+      setCreateDepartmentError(
+        err instanceof Error ? err.message : 'Kh\u00f4ng th\u1ec3 t\u1ea1o ph\u00f2ng ban. Vui l\u00f2ng th\u1eed l\u1ea1i.',
+      );
+    } finally {
+      setDepartmentSubmitting(false);
+    }
   }
 
   function toggleDepartmentMenu(departmentId: DepartmentId): void {
@@ -2859,56 +2844,30 @@ export function App() {
     setEditDepartmentError('');
   }
 
-  function handleEditDepartmentSubmit(event: FormEvent<HTMLFormElement>): void {
+  async function handleEditDepartmentSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!editingDepartment) return;
 
-    const isDefaultDepartment = isDefaultDepartmentId(editingDepartment.id);
-    const nextDepartmentCode = editDepartmentCode.trim().toUpperCase();
     const nextDepartmentName = editDepartmentName.trim();
 
     if (nextDepartmentName.length < 2) {
-      setEditDepartmentError('Tên phòng ban cần ít nhất 2 ký tự.');
+      setEditDepartmentError('T\u00ean ph\u00f2ng ban c\u1ea7n \u00edt nh\u1ea5t 2 k\u00fd t\u1ef1.');
       return;
     }
 
-    if (!isDefaultDepartment) {
-      if (!/^[A-Z0-9_]{2,12}$/.test(nextDepartmentCode)) {
-        setEditDepartmentError('Mã phòng ban cần 2-12 ký tự chữ hoa, số hoặc dấu gạch dưới.');
-        return;
-      }
-
-      const isDuplicate = allDepartmentOptions.some(
-        (department) =>
-          department.id !== editingDepartment.id &&
-          department.id.toLocaleLowerCase('en') === nextDepartmentCode.toLocaleLowerCase('en'),
+    setDepartmentSubmitting(true);
+    try {
+      const updated = await updateDepartment(editingDepartment.id, { name: nextDepartmentName });
+      await refreshDepartments();
+      setCreateDepartmentMessage(`\u0110\u00e3 c\u1eadp nh\u1eadt ph\u00f2ng ban ${updated.name}.`);
+      closeEditDepartmentDialog();
+    } catch (err) {
+      setEditDepartmentError(
+        err instanceof Error ? err.message : 'Kh\u00f4ng th\u1ec3 c\u1eadp nh\u1eadt ph\u00f2ng ban. Vui l\u00f2ng th\u1eed l\u1ea1i.',
       );
-      if (isDuplicate) {
-        setEditDepartmentError('Mã phòng ban này đã tồn tại.');
-        return;
-      }
-
-      const nextDepartments = customDepartments.map((department) =>
-        department.id === editingDepartment.id
-          ? { id: nextDepartmentCode, label: nextDepartmentName }
-          : department,
-      );
-      setCustomDepartments(nextDepartments);
-      persistCustomDepartments(nextDepartments);
-      if (selectedDepartmentId === editingDepartment.id) {
-        setSelectedDepartmentId(nextDepartmentCode);
-      }
-    } else {
-      const nextOverrides = {
-        ...departmentLabelOverrides,
-        [editingDepartment.id]: nextDepartmentName,
-      };
-      setDepartmentLabelOverrides(nextOverrides);
-      persistDepartmentLabelOverrides(nextOverrides);
+    } finally {
+      setDepartmentSubmitting(false);
     }
-
-    setCreateDepartmentMessage(`Đã cập nhật phòng ban ${nextDepartmentName}.`);
-    closeEditDepartmentDialog();
   }
 
   function openDeleteDepartmentDialog(department: DepartmentOption): void {
@@ -2923,30 +2882,36 @@ export function App() {
     setDeleteDepartmentError('');
   }
 
-  function handleDeleteDepartment(): void {
+  async function handleDeleteDepartment(): Promise<void> {
     if (!deletingDepartment) return;
 
-    if (isDefaultDepartmentId(deletingDepartment.id)) {
-      setDeleteDepartmentError('Không thể xóa phòng ban mặc định.');
+    if (deletingDepartment.isSystem) {
+      setDeleteDepartmentError('Kh\u00f4ng th\u1ec3 x\u00f3a ph\u00f2ng ban m\u1eb7c \u0111\u1ecbnh.');
       return;
     }
 
     if ((departmentCounts[deletingDepartment.id] ?? 0) > 0) {
-      setDeleteDepartmentError('Không thể xóa phòng ban đang có tài liệu.');
+      setDeleteDepartmentError('Kh\u00f4ng th\u1ec3 x\u00f3a ph\u00f2ng ban \u0111ang c\u00f3 t\u00e0i li\u1ec7u.');
       return;
     }
 
-    const nextDepartments = customDepartments.filter(
-      (department) => department.id !== deletingDepartment.id,
-    );
-    setCustomDepartments(nextDepartments);
-    persistCustomDepartments(nextDepartments);
-    if (selectedDepartmentId === deletingDepartment.id) {
-      setSelectedDepartmentId(null);
-      setActiveView('DEPARTMENTS');
+    setDepartmentSubmitting(true);
+    try {
+      const archived = await archiveDepartment(deletingDepartment.id);
+      await refreshDepartments();
+      if (selectedDepartmentId === deletingDepartment.id) {
+        setSelectedDepartmentId(null);
+        setActiveView('DEPARTMENTS');
+      }
+      setCreateDepartmentMessage(`\u0110\u00e3 x\u00f3a ph\u00f2ng ban ${archived.name}.`);
+      closeDeleteDepartmentDialog();
+    } catch (err) {
+      setDeleteDepartmentError(
+        err instanceof Error ? err.message : 'Kh\u00f4ng th\u1ec3 x\u00f3a ph\u00f2ng ban. Vui l\u00f2ng th\u1eed l\u1ea1i.',
+      );
+    } finally {
+      setDepartmentSubmitting(false);
     }
-    setCreateDepartmentMessage(`Đã xóa phòng ban ${deletingDepartment.label}.`);
-    closeDeleteDepartmentDialog();
   }
 
   function handleDepartmentSelect(nextDepartmentId: DepartmentId): void {
@@ -3618,7 +3583,7 @@ export function App() {
                     }
                   >
                     <option value="ALL">Tất cả phòng ban</option>
-                    {departmentOptions.map((department) => (
+                    {allDepartmentOptions.map((department) => (
                       <option key={department.id} value={department.id}>
                         {department.label}
                       </option>
@@ -3685,7 +3650,7 @@ export function App() {
                       <span>{user.email}</span>
                       <small>Cập nhật {formatUpdatedAt(user.updatedAt)}</small>
                     </div>
-                    <span role="cell">{departmentLabelFor(user.departmentId)}</span>
+                    <span role="cell">{departmentLabelById(user.departmentId)}</span>
                     <div className="admin-role-list" role="cell">
                       {user.roles.map((role) => (
                         <span className="admin-role-badge" key={role}>
@@ -4046,7 +4011,7 @@ export function App() {
                     onChange={(event) => setAnalyticsDepartmentId(event.target.value)}
                   >
                     <option value="">Tất cả phòng ban</option>
-                    {departmentOptions.map((department) => (
+                    {allDepartmentOptions.map((department) => (
                       <option value={department.id} key={department.id}>
                         {department.label}
                       </option>
@@ -4791,7 +4756,7 @@ export function App() {
                       }
                       disabled={createUserSubmitting}
                     >
-                      {departmentOptions.map((department) => (
+                      {allDepartmentOptions.map((department) => (
                         <option key={department.id} value={department.id}>
                           {department.label}
                         </option>
@@ -4899,7 +4864,7 @@ export function App() {
                       }
                       disabled={editUserSubmitting}
                     >
-                      {departmentOptions.map((department) => (
+                      {allDepartmentOptions.map((department) => (
                         <option key={department.id} value={department.id}>
                           {department.label}
                         </option>
@@ -5069,12 +5034,21 @@ export function App() {
                   {createDepartmentMessage}
                 </p>
               )}
+              {departmentsError && (
+                <p className="document-load-error" role="alert">
+                  {departmentsError}
+                </p>
+              )}
+              {departmentsLoading && (
+                <p className="document-view-context" role="status">
+                  Đang tải danh mục phòng ban...
+                </p>
+              )}
 
               <div className="department-card-grid">
                 {allDepartmentOptions.map((department) => {
                   const canOpenDepartment = canManageSystem || department.id === departmentId;
                   const documentCount = departmentCounts[department.id] ?? 0;
-                  const isDefaultDepartment = isDefaultDepartmentId(department.id);
                   return (
                     <article
                       key={department.id}
@@ -5123,14 +5097,14 @@ export function App() {
                                 role="menuitem"
                                 onClick={() => openEditDepartmentDialog(department)}
                               >
-                                Đổi tên / mã
+                                Đổi tên
                               </button>
                               <button
                                 type="button"
                                 role="menuitem"
-                                disabled={isDefaultDepartment}
+                                disabled={department.isSystem}
                                 title={
-                                  isDefaultDepartment
+                                  department.isSystem
                                     ? 'Không thể xóa phòng ban mặc định.'
                                     : 'Xóa phòng ban'
                                 }
@@ -5808,7 +5782,7 @@ export function App() {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="create-department-heading"
-                onSubmit={handleCreateDepartmentSubmit}
+                onSubmit={(event) => void handleCreateDepartmentSubmit(event)}
               >
                 <button
                   className="icon-button share-modal-close"
@@ -5832,6 +5806,7 @@ export function App() {
                       setCreateDepartmentError('');
                     }}
                     placeholder="VD: FIN"
+                    disabled={departmentSubmitting}
                     autoFocus
                   />
                 </label>
@@ -5852,14 +5827,15 @@ export function App() {
                   </p>
                 )}
                 <div className="share-modal-actions">
-                  <button className="primary-action" type="submit">
+                  <button className="primary-action" type="submit" disabled={departmentSubmitting}>
                     <FilePlus2 size={18} />
-                    Tạo phòng ban
+                    {departmentSubmitting ? '\u0110ang t\u1ea1o...' : 'T\u1ea1o ph\u00f2ng ban'}
                   </button>
                   <button
                     className="quiet-button"
                     type="button"
                     onClick={closeCreateDepartmentDialog}
+                    disabled={departmentSubmitting}
                   >
                     Hủy
                   </button>
@@ -5883,7 +5859,7 @@ export function App() {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="edit-department-heading"
-                onSubmit={handleEditDepartmentSubmit}
+                onSubmit={(event) => void handleEditDepartmentSubmit(event)}
               >
                 <button
                   className="icon-button share-modal-close"
@@ -5897,9 +5873,9 @@ export function App() {
                   <p className="section-kicker">Quản trị phòng ban</p>
                   <h2 id="edit-department-heading">Chỉnh sửa phòng ban</h2>
                   <span>
-                    {isDefaultDepartmentId(editingDepartment.id)
+                    {editingDepartment.isSystem
                       ? 'Phòng ban mặc định chỉ cho đổi tên hiển thị.'
-                      : 'Phòng ban tự tạo có thể đổi mã và tên.'}
+                      : 'Mã phòng ban được giữ cố định để bảo toàn dữ liệu đã liên kết.'}
                   </span>
                 </div>
                 <label>
@@ -5910,7 +5886,7 @@ export function App() {
                       setEditDepartmentCode(event.target.value.toUpperCase());
                       setEditDepartmentError('');
                     }}
-                    disabled={isDefaultDepartmentId(editingDepartment.id)}
+                    disabled
                   />
                 </label>
                 <label>
@@ -5921,6 +5897,7 @@ export function App() {
                       setEditDepartmentName(event.target.value);
                       setEditDepartmentError('');
                     }}
+                    disabled={departmentSubmitting}
                   />
                 </label>
                 {editDepartmentError && (
@@ -5929,14 +5906,15 @@ export function App() {
                   </p>
                 )}
                 <div className="share-modal-actions">
-                  <button className="primary-action" type="submit">
+                  <button className="primary-action" type="submit" disabled={departmentSubmitting}>
                     <Settings size={18} />
-                    Lưu thay đổi
+                    {departmentSubmitting ? '\u0110ang l\u01b0u...' : 'L\u01b0u thay \u0111\u1ed5i'}
                   </button>
                   <button
                     className="quiet-button"
                     type="button"
                     onClick={closeEditDepartmentDialog}
+                    disabled={departmentSubmitting}
                   >
                     Hủy
                   </button>
@@ -5987,14 +5965,16 @@ export function App() {
                   <button
                     className="quiet-button quiet-button--danger"
                     type="button"
-                    onClick={handleDeleteDepartment}
+                    onClick={() => void handleDeleteDepartment()}
+                    disabled={departmentSubmitting}
                   >
-                    Xóa phòng ban
+                    {departmentSubmitting ? '\u0110ang x\u00f3a...' : 'X\u00f3a ph\u00f2ng ban'}
                   </button>
                   <button
                     className="quiet-button"
                     type="button"
                     onClick={closeDeleteDepartmentDialog}
+                    disabled={departmentSubmitting}
                   >
                     Hủy
                   </button>
