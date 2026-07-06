@@ -12,3 +12,7 @@ cdk.out*/
 Thumbs.db
 frontend/public/runtime-config.json
 .superpowers/
+analysis_plan.md
+brainstorming.md
+instruction.md
+docs/superpowers/specs/
