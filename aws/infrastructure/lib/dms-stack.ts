@@ -65,7 +65,8 @@ export class DmsStack extends cdk.Stack {
       idTokenValidity: cdk.Duration.minutes(60),
       refreshTokenValidity: cdk.Duration.days(7),
     });
-    const corsAllowOrigin = isProduction ? 'https://dms.example.com' : 'http://localhost:5173';
+    const corsAllowedOrigins = isProduction ? ['https://dms.example.com'] : ['*'];
+    const corsAllowOrigin = corsAllowedOrigins[0];
 
     for (const [groupName, precedence] of [
       ['EMPLOYEE', 30],
@@ -97,7 +98,7 @@ export class DmsStack extends cdk.Stack {
       expiration: cdk.Duration.days(7),
     });
     quarantineBucket.addCorsRule({
-      allowedOrigins: isProduction ? ['https://dms.example.com'] : ['http://localhost:5173'],
+      allowedOrigins: corsAllowedOrigins,
       allowedMethods: [s3.HttpMethods.PUT],
       allowedHeaders: ['content-type', 'x-amz-*'],
       exposedHeaders: ['etag'],
@@ -603,7 +604,7 @@ export class DmsStack extends cdk.Stack {
         throttlingBurstLimit: 100,
       },
       defaultCorsPreflightOptions: {
-        allowOrigins: [corsAllowOrigin],
+        allowOrigins: corsAllowedOrigins,
         allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
         allowHeaders: ['authorization', 'content-type', 'x-request-id'],
       },
