@@ -234,7 +234,6 @@ export const auditActions = [
   'DOCUMENT_REJECTED',
   'MALWARE_DETECTED',
   'PROCESSING_FAILED',
-  'MESSAGE_DEAD_LETTERED',
   'DOCUMENT_DOWNLOAD_REQUESTED',
   'DOCUMENT_SHARE_REQUESTED',
   'DOCUMENT_SHARE_GRANTED',
@@ -245,7 +244,7 @@ export const auditActions = [
 
 export type AuditAction = (typeof auditActions)[number];
 export type AuditActorType = 'USER' | 'SYSTEM';
-export type AuditSource = 'API' | 'UPLOAD_PROCESSOR' | 'DLQ_PROCESSOR';
+export type AuditSource = 'API' | 'UPLOAD_PROCESSOR';
 export type AuditOutcome = 'SUCCESS' | 'REJECTED' | 'FAILED';
 
 export const analyticsEventTypes = [

@@ -13,7 +13,7 @@ import {
 import { loadAuthorizedDocument, type DocumentAccessDeps } from './document-access.js';
 
 const auditActorTypes = ['USER', 'SYSTEM'] as const;
-const auditSources = ['API', 'UPLOAD_PROCESSOR', 'DLQ_PROCESSOR'] as const;
+const auditSources = ['API', 'UPLOAD_PROCESSOR'] as const;
 const auditOutcomes = ['SUCCESS', 'REJECTED', 'FAILED'] as const;
 
 export interface ListDocumentAuditEventsDeps extends DocumentAccessDeps {

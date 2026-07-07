@@ -8,17 +8,16 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as eventsTargets from 'aws-cdk-lib/aws-events-targets';
 import * as guardduty from 'aws-cdk-lib/aws-guardduty';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as lambdaEventSources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as s3n from 'aws-cdk-lib/aws-s3-notifications';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
-import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -66,7 +65,7 @@ export class DmsStack extends cdk.Stack {
       refreshTokenValidity: cdk.Duration.days(7),
     });
     const corsAllowedOrigins = isProduction ? ['https://dms.example.com'] : ['*'];
-    const corsAllowOrigin = corsAllowedOrigins[0];
+    const corsAllowOrigin = corsAllowedOrigins[0] ?? '*';
 
     for (const [groupName, precedence] of [
       ['EMPLOYEE', 30],
@@ -377,29 +376,6 @@ export class DmsStack extends cdk.Stack {
     table.grantReadWriteData(uploadIntentFunction);
     quarantineBucket.grantReadWrite(uploadIntentFunction);
 
-    const uploadDeadLetterQueue = new sqs.Queue(this, 'UploadDeadLetterQueue', {
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
-      visibilityTimeout: cdk.Duration.minutes(2),
-      retentionPeriod: cdk.Duration.days(14),
-      removalPolicy,
-    });
-    const uploadQueue = new sqs.Queue(this, 'UploadQueue', {
-      encryption: sqs.QueueEncryption.SQS_MANAGED,
-      visibilityTimeout: cdk.Duration.minutes(6),
-      retentionPeriod: cdk.Duration.days(4),
-      deadLetterQueue: {
-        queue: uploadDeadLetterQueue,
-        maxReceiveCount: 10,
-      },
-      removalPolicy,
-    });
-
-    quarantineBucket.addEventNotification(
-      s3.EventType.OBJECT_CREATED_PUT,
-      new s3n.SqsDestination(uploadQueue),
-      { prefix: 'quarantine/' },
-    );
-
     const malwareProtectionRole = new iam.Role(this, 'MalwareProtectionRole', {
       assumedBy: new iam.ServicePrincipal('malware-protection-plan.guardduty.amazonaws.com'),
       description: 'Cho phep GuardDuty quet va gan tag cho file trong S3 quarantine.',
@@ -501,6 +477,7 @@ export class DmsStack extends cdk.Stack {
       environment: {
         TABLE_NAME: table.tableName,
         DOCUMENTS_BUCKET_NAME: documentsBucket.bucketName,
+        QUARANTINE_BUCKET_NAME: quarantineBucket.bucketName,
         ENVIRONMENT_NAME: props.environmentName,
       },
     });
@@ -508,12 +485,20 @@ export class DmsStack extends cdk.Stack {
     table.grantReadWriteData(uploadProcessorFunction);
     quarantineBucket.grantRead(uploadProcessorFunction);
     documentsBucket.grantReadWrite(uploadProcessorFunction);
-    uploadProcessorFunction.addEventSource(
-      new lambdaEventSources.SqsEventSource(uploadQueue, {
-        batchSize: 5,
-        reportBatchItemFailures: true,
+
+    const guardDutyScanResultRule = new events.Rule(this, 'GuardDutyScanResultRule', {
+      description: 'Kich hoat upload processor sau khi GuardDuty quet xong object quarantine.',
+      eventPattern: {
+        source: ['aws.guardduty'],
+        detailType: ['GuardDuty Malware Protection Object Scan Result'],
+      },
+    });
+    guardDutyScanResultRule.addTarget(
+      new eventsTargets.LambdaFunction(uploadProcessorFunction, {
+        retryAttempts: 3,
       }),
     );
+    guardDutyScanResultRule.node.addDependency(malwareProtectionPlan);
 
     const alertTopic = new sns.Topic(this, 'SecurityAlertTopic', {
       displayName: `DMS ${props.environmentName} security alerts`,
@@ -522,34 +507,6 @@ export class DmsStack extends cdk.Stack {
       alertTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
     }
     const alertAction = new cloudwatchActions.SnsAction(alertTopic);
-
-    const uploadDlqProcessorLogGroup = new logs.LogGroup(this, 'UploadDlqProcessorFunctionLogs', {
-      retention: isProduction ? logs.RetentionDays.THREE_MONTHS : logs.RetentionDays.TWO_WEEKS,
-      removalPolicy,
-    });
-    const uploadDlqProcessorFunction = new lambda.Function(this, 'UploadDlqProcessorFunction', {
-      code: lambda.Code.fromAsset(path.join(currentDirectory, '../../functions/dist')),
-      handler: 'handlers/process-upload-dlq.handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.ARM_64,
-      memorySize: 256,
-      timeout: cdk.Duration.seconds(30),
-      tracing: lambda.Tracing.ACTIVE,
-      logGroup: uploadDlqProcessorLogGroup,
-      environment: {
-        TABLE_NAME: table.tableName,
-        ALERT_TOPIC_ARN: alertTopic.topicArn,
-        ENVIRONMENT_NAME: props.environmentName,
-      },
-    });
-    table.grantReadWriteData(uploadDlqProcessorFunction);
-    alertTopic.grantPublish(uploadDlqProcessorFunction);
-    uploadDlqProcessorFunction.addEventSource(
-      new lambdaEventSources.SqsEventSource(uploadDeadLetterQueue, {
-        batchSize: 5,
-        reportBatchItemFailures: true,
-      }),
-    );
 
     const securityEventFilter = new logs.MetricFilter(this, 'SecurityEventMetricFilter', {
       logGroup: uploadProcessorLogGroup,
@@ -567,18 +524,6 @@ export class DmsStack extends cdk.Stack {
       alarmDescription: 'Phat hien file nhiem hoac malware scan that bai.',
     });
     unsafeUploadAlarm.addAlarmAction(alertAction);
-
-    const deadLetterAlarm = new cloudwatch.Alarm(this, 'UploadDeadLetterAlarm', {
-      metric: uploadDeadLetterQueue.metricApproximateNumberOfMessagesVisible({
-        period: cdk.Duration.minutes(1),
-        statistic: 'Maximum',
-      }),
-      threshold: 1,
-      evaluationPeriods: 1,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      alarmDescription: 'Upload job da vao dead-letter queue.',
-    });
-    deadLetterAlarm.addAlarmAction(alertAction);
 
     const processorErrorAlarm = new cloudwatch.Alarm(this, 'UploadProcessorErrorAlarm', {
       metric: uploadProcessorFunction.metricErrors({
@@ -805,7 +750,6 @@ export class DmsStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'CloudFrontUrl', { value: `https://${distribution.domainName}` });
     new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new cdk.CfnOutput(this, 'UserPoolClientId', { value: userPoolClient.userPoolClientId });
-    new cdk.CfnOutput(this, 'UploadQueueUrl', { value: uploadQueue.queueUrl });
     new cdk.CfnOutput(this, 'SecurityAlertTopicArn', { value: alertTopic.topicArn });
   }
 

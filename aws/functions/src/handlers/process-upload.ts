@@ -1,6 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
-import type { S3Event, SQSBatchResponse, SQSHandler } from 'aws-lambda';
+import type { EventBridgeEvent } from 'aws-lambda';
 import {
   MalwareScanPendingError,
   processUploadedObject,
@@ -9,68 +9,91 @@ import {
 const dynamodb = new DynamoDBClient({});
 const s3 = new S3Client({});
 
+type GuardDutyScanDetail = {
+  bucketName?: string;
+  objectKey?: string;
+  s3ObjectDetails?: {
+    bucketName?: string;
+    objectKey?: string;
+  };
+  scanResultDetails?: {
+    scanResultStatus?: string;
+  };
+};
+
+type GuardDutyScanEvent = EventBridgeEvent<
+  'GuardDuty Malware Protection Object Scan Result',
+  GuardDutyScanDetail
+>;
+
 function decodeS3Key(key: string): string {
   return decodeURIComponent(key.replace(/\+/g, ' '));
 }
 
-function parseS3Event(body: string): S3Event | null {
-  const parsed: unknown = JSON.parse(body);
-  if (
-    parsed &&
-    typeof parsed === 'object' &&
-    'Event' in parsed &&
-    parsed.Event === 's3:TestEvent'
-  ) {
-    return null;
+function parseGuardDutyScanEvent(event: GuardDutyScanEvent): {
+  bucketName: string;
+  objectKey: string;
+  scanResultStatus?: string;
+} {
+  const bucketName = event.detail.s3ObjectDetails?.bucketName ?? event.detail.bucketName;
+  const objectKey = event.detail.s3ObjectDetails?.objectKey ?? event.detail.objectKey;
+  if (!bucketName || !objectKey) {
+    throw new Error('EventBridge event khong chua ket qua quet GuardDuty hop le.');
   }
-  if (!parsed || typeof parsed !== 'object' || !('Records' in parsed)) {
-    throw new Error('SQS message không chứa S3 event hợp lệ.');
-  }
-  return parsed as S3Event;
+  const parsed = {
+    bucketName,
+    objectKey: decodeS3Key(objectKey),
+  };
+  const scanResultStatus = event.detail.scanResultDetails?.scanResultStatus;
+  return scanResultStatus ? { ...parsed, scanResultStatus } : parsed;
 }
 
-export const handler: SQSHandler = async (event): Promise<SQSBatchResponse> => {
-  if (!process.env.TABLE_NAME || !process.env.DOCUMENTS_BUCKET_NAME) {
-    throw new Error('Upload processor chưa được cấu hình TABLE_NAME/DOCUMENTS_BUCKET_NAME.');
+export const handler = async (event: GuardDutyScanEvent): Promise<void> => {
+  if (!process.env.TABLE_NAME || !process.env.DOCUMENTS_BUCKET_NAME || !process.env.QUARANTINE_BUCKET_NAME) {
+    throw new Error(
+      'Upload processor chua duoc cau hinh TABLE_NAME/DOCUMENTS_BUCKET_NAME/QUARANTINE_BUCKET_NAME.',
+    );
   }
 
-  const batchItemFailures: SQSBatchResponse['batchItemFailures'] = [];
-  for (const message of event.Records) {
-    try {
-      const s3Event = parseS3Event(message.body);
-      if (!s3Event) {
-        console.info('Ignored S3 test event', { messageId: message.messageId });
-        continue;
-      }
-      for (const record of s3Event.Records) {
-        const bucketName = record.s3.bucket.name;
-        const objectKey = decodeS3Key(record.s3.object.key);
-        const result = await processUploadedObject(
-          { bucketName, objectKey },
-          {
-            dynamodb,
-            s3,
-            tableName: process.env.TABLE_NAME,
-            documentsBucketName: process.env.DOCUMENTS_BUCKET_NAME,
-          },
-        );
-        console.info('Processed uploaded object', { bucketName, objectKey, result });
-      }
-    } catch (err) {
-      batchItemFailures.push({ itemIdentifier: message.messageId });
-      if (err instanceof MalwareScanPendingError) {
-        console.info('GuardDuty scan is pending; SQS will retry', {
-          messageId: message.messageId,
-          reason: err.message,
-        });
-      } else {
-        console.error('Failed to process SQS upload message', {
-          messageId: message.messageId,
-          err,
-        });
-      }
+  const { bucketName, objectKey, scanResultStatus } = parseGuardDutyScanEvent(event);
+  if (bucketName !== process.env.QUARANTINE_BUCKET_NAME || !objectKey.startsWith('quarantine/')) {
+    console.info('Ignored GuardDuty scan result outside quarantine scope', {
+      bucketName,
+      objectKey,
+      scanResultStatus,
+    });
+    return;
+  }
+
+  try {
+    const result = await processUploadedObject(
+      { bucketName, objectKey },
+      {
+        dynamodb,
+        s3,
+        tableName: process.env.TABLE_NAME,
+        documentsBucketName: process.env.DOCUMENTS_BUCKET_NAME,
+      },
+    );
+    console.info('Processed GuardDuty scan result', {
+      bucketName,
+      objectKey,
+      scanResultStatus,
+      result,
+    });
+  } catch (err) {
+    if (err instanceof MalwareScanPendingError) {
+      console.info('GuardDuty scan tag is not ready; EventBridge will retry', {
+        objectKey,
+        reason: err.message,
+      });
+    } else {
+      console.error('Failed to process GuardDuty scan result', {
+        bucketName,
+        objectKey,
+        err,
+      });
     }
+    throw err;
   }
-
-  return { batchItemFailures };
 };

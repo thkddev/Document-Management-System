@@ -1,4 +1,4 @@
-import type { SQSEvent } from 'aws-lambda';
+import type { EventBridgeEvent } from 'aws-lambda';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const processUploadedObject = vi.fn();
@@ -10,61 +10,56 @@ vi.mock('../src/services/upload-processor.js', async (importOriginal) => ({
 
 const { handler } = await import('../src/handlers/process-upload.js');
 
-function sqsEvent(messageId: string, objectKey: string): SQSEvent {
+type GuardDutyScanEvent = EventBridgeEvent<
+  'GuardDuty Malware Protection Object Scan Result',
+  {
+    s3ObjectDetails?: {
+      bucketName?: string;
+      objectKey?: string;
+    };
+    scanResultDetails?: {
+      scanResultStatus?: string;
+    };
+  }
+>;
+
+function guardDutyScanEvent(objectKey: string, bucketName = 'quarantine-test'): GuardDutyScanEvent {
   return {
-    Records: [
-      {
-        messageId,
-        receiptHandle: 'receipt',
-        body: JSON.stringify({
-          Records: [
-            {
-              s3: {
-                bucket: { name: 'quarantine-test' },
-                object: { key: objectKey },
-              },
-            },
-          ],
-        }),
-        attributes: {
-          ApproximateReceiveCount: '1',
-          SentTimestamp: '0',
-          SenderId: 'sender',
-          ApproximateFirstReceiveTimestamp: '0',
-        },
-        messageAttributes: {},
-        md5OfBody: 'md5',
-        eventSource: 'aws:sqs',
-        eventSourceARN: 'arn:aws:sqs:ap-southeast-1:123456789012:upload-queue',
-        awsRegion: 'ap-southeast-1',
+    version: '0',
+    id: 'event-1',
+    'detail-type': 'GuardDuty Malware Protection Object Scan Result',
+    source: 'aws.guardduty',
+    account: '123456789012',
+    time: '2026-07-07T00:00:00Z',
+    region: 'ap-southeast-1',
+    resources: [],
+    detail: {
+      s3ObjectDetails: {
+        bucketName,
+        objectKey,
       },
-    ],
+      scanResultDetails: {
+        scanResultStatus: 'NO_THREATS_FOUND',
+      },
+    },
   };
 }
 
-function sqsEventWithBody(messageId: string, body: unknown): SQSEvent {
-  const event = sqsEvent(messageId, 'unused.pdf');
-  event.Records[0]!.body = JSON.stringify(body);
-  return event;
-}
-
-describe('process upload SQS handler', () => {
+describe('process upload GuardDuty EventBridge handler', () => {
   beforeEach(() => {
     process.env.TABLE_NAME = 'dms-test';
     process.env.DOCUMENTS_BUCKET_NAME = 'documents-test';
+    process.env.QUARANTINE_BUCKET_NAME = 'quarantine-test';
     processUploadedObject.mockReset();
   });
 
-  it('acknowledges a successful S3 upload message and decodes the object key', async () => {
+  it('processes a completed GuardDuty scan event and decodes the object key', async () => {
     processUploadedObject.mockResolvedValue({ documentId: 'document-1', status: 'READY' });
 
-    const response = await handler(
-      sqsEvent('message-1', 'quarantine%2FTECH%2Fuser-1%2Fdocument-1%2Ffile+name.pdf'),
-      {} as never,
-      () => undefined,
+    await handler(
+      guardDutyScanEvent('quarantine%2FTECH%2Fuser-1%2Fdocument-1%2Ffile+name.pdf'),
     );
 
-    expect(response).toEqual({ batchItemFailures: [] });
     expect(processUploadedObject).toHaveBeenCalledWith(
       expect.objectContaining({
         bucketName: 'quarantine-test',
@@ -74,45 +69,28 @@ describe('process upload SQS handler', () => {
     );
   });
 
-  it('returns only the failed message so SQS can retry it', async () => {
-    processUploadedObject.mockRejectedValue(new Error('GuardDuty scan pending'));
+  it('ignores GuardDuty scan results outside the quarantine scope', async () => {
+    await handler(guardDutyScanEvent('quarantine/TECH/user-1/document-1/file.pdf', 'other-bucket'));
+    await handler(guardDutyScanEvent('outside/TECH/user-1/document-1/file.pdf'));
 
-    const response = await handler(
-      sqsEvent('message-2', 'quarantine%2FTECH%2Fuser-1%2Fdocument-1%2Ffile.pdf'),
-      {} as never,
-      () => undefined,
-    );
-
-    expect(response).toEqual({
-      batchItemFailures: [{ itemIdentifier: 'message-2' }],
-    });
+    expect(processUploadedObject).not.toHaveBeenCalled();
   });
 
-  it('acknowledges and ignores the S3 notification test event', async () => {
-    const response = await handler(
-      sqsEventWithBody('message-test', {
-        Service: 'Amazon S3',
-        Event: 's3:TestEvent',
-        Bucket: 'quarantine-test',
+  it('throws malformed events so EventBridge can mark the invocation as failed', async () => {
+    await expect(
+      handler({
+        ...guardDutyScanEvent('unused.pdf'),
+        detail: { scanResultDetails: { scanResultStatus: 'NO_THREATS_FOUND' } },
       }),
-      {} as never,
-      () => undefined,
-    );
-
-    expect(response).toEqual({ batchItemFailures: [] });
+    ).rejects.toThrow('EventBridge event khong chua ket qua quet GuardDuty hop le.');
     expect(processUploadedObject).not.toHaveBeenCalled();
   });
 
-  it('sends a malformed non-test message through the retry and DLQ path', async () => {
-    const response = await handler(
-      sqsEventWithBody('message-invalid', { Event: 'unknown' }),
-      {} as never,
-      () => undefined,
-    );
+  it('throws processing errors so EventBridge retry policy can retry the event', async () => {
+    processUploadedObject.mockRejectedValue(new Error('DynamoDB unavailable'));
 
-    expect(response).toEqual({
-      batchItemFailures: [{ itemIdentifier: 'message-invalid' }],
-    });
-    expect(processUploadedObject).not.toHaveBeenCalled();
+    await expect(
+      handler(guardDutyScanEvent('quarantine/TECH/user-1/document-1/file.pdf')),
+    ).rejects.toThrow('DynamoDB unavailable');
   });
 });

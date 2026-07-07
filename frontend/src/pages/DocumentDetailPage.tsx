@@ -66,7 +66,6 @@ const auditActionLabels: Record<AuditAction, string> = {
   DOCUMENT_REJECTED: 'Từ chối tài liệu',
   MALWARE_DETECTED: 'Phát hiện mã độc',
   PROCESSING_FAILED: 'Xử lý thất bại',
-  MESSAGE_DEAD_LETTERED: 'Chuyển vào hàng đợi lỗi',
   DOCUMENT_DOWNLOAD_REQUESTED: 'Tạo liên kết tải xuống',
   DOCUMENT_SHARE_REQUESTED: 'Yêu cầu chia sẻ',
   DOCUMENT_SHARE_GRANTED: 'Cấp quyền chia sẻ',

@@ -164,7 +164,7 @@ describe('processUploadedObject', () => {
     expect(s3Send).not.toHaveBeenCalledWith(expect.any(CopyObjectCommand));
   });
 
-  it('asks SQS to retry while GuardDuty has not attached a scan result', async () => {
+  it('asks EventBridge to retry while GuardDuty has not attached a scan result', async () => {
     const { deps, s3Send } = createDeps(validPdfBody, { documentStatus: 'SCANNING' });
 
     await expect(

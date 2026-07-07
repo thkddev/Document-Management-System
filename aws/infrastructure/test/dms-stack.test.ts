@@ -250,55 +250,31 @@ describe('DmsStack', () => {
     });
   });
 
-  it('cấu hình S3 -> SQS -> Lambda với DLQ và partial batch failure', () => {
+  it('cấu hình GuardDuty scan result -> EventBridge -> Lambda xử lý upload', () => {
     const template = synthesizeTemplate();
 
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'index.handler',
       Runtime: 'nodejs22.x',
       Environment: {
-        Variables: Match.objectLike({ DOCUMENTS_BUCKET_NAME: Match.anyValue() }),
-      },
-    });
-    template.hasResourceProperties('Custom::S3BucketNotifications', {
-      NotificationConfiguration: Match.objectLike({
-        QueueConfigurations: Match.arrayWith([
-          Match.objectLike({
-            Events: ['s3:ObjectCreated:Put'],
-            Filter: Match.objectLike({
-              Key: Match.objectLike({
-                FilterRules: Match.arrayWith([
-                  Match.objectLike({ Name: 'prefix', Value: 'quarantine/' }),
-                ]),
-              }),
-            }),
-          }),
-        ]),
-      }),
-    });
-    template.resourceCountIs('AWS::SQS::Queue', 2);
-    template.resourceCountIs('AWS::Lambda::EventSourceMapping', 2);
-    template.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
-      BatchSize: 5,
-      FunctionResponseTypes: ['ReportBatchItemFailures'],
-    });
-  });
-
-  it('tự động xử lý DLQ và gửi cảnh báo an toàn qua SNS', () => {
-    const template = synthesizeTemplate();
-
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Handler: 'handlers/process-upload-dlq.handler',
-      Runtime: 'nodejs22.x',
-      MemorySize: 256,
-      Timeout: 30,
-      Environment: {
         Variables: Match.objectLike({
-          TABLE_NAME: Match.anyValue(),
-          ALERT_TOPIC_ARN: Match.anyValue(),
-          ENVIRONMENT_NAME: 'test',
+          DOCUMENTS_BUCKET_NAME: Match.anyValue(),
+          QUARANTINE_BUCKET_NAME: Match.anyValue(),
         }),
       },
+    });
+    template.resourceCountIs('AWS::SQS::Queue', 0);
+    template.resourceCountIs('AWS::Lambda::EventSourceMapping', 0);
+    template.hasResourceProperties('AWS::Events::Rule', {
+      EventPattern: {
+        source: ['aws.guardduty'],
+        'detail-type': ['GuardDuty Malware Protection Object Scan Result'],
+      },
+      Targets: Match.arrayWith([Match.objectLike({ Arn: Match.anyValue() })]),
+    });
+    template.hasResourceProperties('AWS::Lambda::Permission', {
+      Principal: 'events.amazonaws.com',
+      Action: 'lambda:InvokeFunction',
     });
   });
 
@@ -316,7 +292,7 @@ describe('DmsStack', () => {
   it('tạo CloudWatch alarms, SNS topic và email subscription tùy chọn', () => {
     const template = synthesizeTemplate('alerts@example.com');
 
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 3);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 2);
     template.resourceCountIs('AWS::SNS::Topic', 1);
     template.hasResourceProperties('AWS::SNS::Subscription', {
       Protocol: 'email',
